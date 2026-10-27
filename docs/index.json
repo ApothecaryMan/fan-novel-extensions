@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1793125040851,
+  "generatedAt": 1793134301839,
   "extensions": [
     {
       "id": "site:cenele",
@@ -89,8 +89,8 @@
       "lang": "ar",
       "version": "1.3.0",
       "apiVersion": 2,
-      "size": 168205,
-      "sha256": "c133edb823a9eed51677ac5ba32ca45b1806d60330838b0627768261988306f2",
+      "size": 168573,
+      "sha256": "a777d6f05a2312f9c1995af77fe9051a9dccf6d80aa04e0316826eae3f68ecf4",
       "url": "site.truthnovelbeta.js",
       "baseUrl": "https://truthnovel.top"
     },
@@ -119,5 +119,5 @@
       "icon": "icons/wuxiaworld.png"
     }
   ],
-  "signature": "htbXkisFfZzACP4jKfQO3vjJziUjG4F19KmgR04REUA-YDh5rKmeAA2JbKCYOyWWBmM4UrwgJLcOUQIyXmQvDA"
+  "signature": "u489cV4923pSXGFxMv04Gf2YVzgbnLTY4lCGTvpdHLO9jf9lI-2KWs9XyNpofcaMPeXGzJ-xA8sFXBqZDcBmCw"
 }

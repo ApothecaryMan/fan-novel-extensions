@@ -27,7 +27,7 @@ const NOVEL_PAGE = `
 const CHAPTER_PAGE = `
 <!DOCTYPE html><html lang="ar"><head><title>لورد الحقيقة — الفصل 2525: رقم مميز</title></head><body>
 <div id="chapter-body" class="prose-reader"><p style="text-align:right">"...هل لي بكلمة؟"</p><p style="text-align:right">نص الفصل الثاني &amp; تتمته…</p></div>
-<script>self.__next_f.push([1,"39:[\\"$\\",\\"X\\",null,{\\"chapterId\\":\\"c1\\",\\"initialPage\\":{\\"comments\\":[{\\"id\\":\\"cm1\\",\\"parentId\\":null,\\"depth\\":0,\\"body\\":\\"اول تعليق\\",\\"status\\":\\"VISIBLE\\",\\"createdAt\\":\\"2026-10-27T14:46:14.335Z\\",\\"replyCount\\":1,\\"reactionCount\\":2,\\"reactions\\":{\\"HAHA\\":1,\\"SAD\\":1},\\"author\\":{\\"name\\":\\"az_xx\\",\\"username\\":\\"az_xx\\"},\\"replies\\":[{\\"id\\":\\"cm2\\",\\"parentId\\":\\"cm1\\",\\"depth\\":1,\\"body\\":\\"اول رد\\",\\"status\\":\\"VISIBLE\\",\\"createdAt\\":\\"2026-10-27T14:49:58.368Z\\",\\"replyCount\\":0,\\"reactionCount\\":0,\\"reactions\\":{},\\"author\\":{\\"name\\":\\"black\\",\\"username\\":\\"black\\"},\\"replies\\":[]}]}],\\"nextCursor\\":12,\\"total\\":23}}]"])</script>
+<script>self.__next_f.push([1,"39:[\\"$\\",\\"X\\",null,{\\"chapterId\\":\\"c1\\",\\"initialPage\\":{\\"comments\\":[{\\"id\\":\\"cm1\\",\\"parentId\\":null,\\"depth\\":0,\\"body\\":\\"اول تعليق\\",\\"status\\":\\"VISIBLE\\",\\"createdAt\\":\\"2026-10-27T14:46:14.335Z\\",\\"replyCount\\":1,\\"reactionCount\\":2,\\"reactions\\":{\\"HAHA\\":1,\\"SAD\\":1},\\"author\\":{\\"name\\":\\"az_xx\\",\\"username\\":\\"az_xx\\",\\"image\\":\\"/media/avatars/a.webp\\"},\\"replies\\":[{\\"id\\":\\"cm2\\",\\"parentId\\":\\"cm1\\",\\"depth\\":1,\\"body\\":\\"اول رد\\",\\"status\\":\\"VISIBLE\\",\\"createdAt\\":\\"2026-10-27T14:49:58.368Z\\",\\"replyCount\\":0,\\"reactionCount\\":0,\\"reactions\\":{},\\"author\\":{\\"name\\":\\"black\\",\\"username\\":\\"black\\"},\\"replies\\":[]}]}],\\"nextCursor\\":12,\\"total\\":23}}]"])</script>
 </body></html>
 `;
 
@@ -130,6 +130,8 @@ describe("site:truthnovelbeta (Nexus live + Wayback fallback)", () => {
     expect(res.count).toBe(23);
     expect(res.comments).toHaveLength(2);
     expect(res.comments[0]).toMatchObject({ id: "cm1", parentId: null, author: "az_xx", likes: 2 });
+    expect(res.comments[0].authorAvatarUrl).toBe("https://truthnovel.top/media/avatars/a.webp");
+    expect("authorAvatarUrl" in res.comments[1]).toBe(false);
     expect(res.comments[1]).toMatchObject({ id: "cm2", parentId: "cm1", author: "black", likes: 0 });
     expect(res.comments[0].createdAt).toBeLessThan(res.comments[1].createdAt);
   });
@@ -266,6 +268,7 @@ describe("site:truthnovelbeta (Nexus live + Wayback fallback)", () => {
     expect(res.ok).toBe(true);
     expect(seen.headers["Next-Action"]).toBe("aaabbbcccddd11");
     expect(seen.body).toContain("hi");
+    expect(seen.body).toContain("isSpoiler");
   });
 
   it("pages through every comment chunk until the cursor ends", async () => {
@@ -318,6 +321,12 @@ describe("site:truthnovelbeta (Nexus live + Wayback fallback)", () => {
     const fresh = loadExtension("site.truthnovelbeta.js");
     await expect(fresh.voteComment(READ_URL, { commentId: "cm1", vote: 1, siteUserId: "u1" }, ctx))
       .rejects.toThrow(/truthnovel-auth-expired/);
+  });
+
+  it("rejects too-short comments with the site message", async () => {
+    const fresh = loadExtension("site.truthnovelbeta.js");
+    const ctx = mockCtx({});
+    await expect(fresh.postComment(READ_URL, { body: "x", siteUserId: "u1" }, ctx)).rejects.toThrow(/قصير/);
   });
 
   it("decodes entities and parses Arabic relative times", async () => {

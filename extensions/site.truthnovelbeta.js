@@ -570,7 +570,7 @@ registerExtension({
         for (var k in reactions) likes += reactions[k] || 0;
       }
       var author = (n.author && (n.author.name || n.author.username)) || "—";
-      out.push({
+      var entry = {
         id: String(n.id),
         parentId: n.parentId ? String(n.parentId) : null,
         author: String(author),
@@ -578,7 +578,13 @@ registerExtension({
         createdAt: Date.parse(n.createdAt) || 0,
         likes: likes,
         url: chapterUrl
-      });
+      };
+      // Nexus serves real avatars at /media/avatars/*.webp (null = none).
+      // Archived wpDiscuz pages only carry gravatar placeholders, so those
+      // stay imageless rather than showing a wrong face.
+      var avatar = n.author && (n.author.image || n.author.avatar);
+      if (avatar) entry.authorAvatarUrl = this._absUrl(String(avatar));
+      out.push(entry);
       if (n.replies && n.replies.length) this._flattenInitial(n.replies, chapterUrl, out);
     }
     return out;
@@ -854,7 +860,7 @@ registerExtension({
     this._nxSiteUserId(input);
     var body = input && input.body ? String(input.body).trim() : "";
     if (!body) throw new Error("نص التعليق فارغ");
-    if (body.length > 2000) throw new Error("التعليق طويل (2000 حرف كحد أقصى)");
+    if (body.length < 2) throw new Error("التعليق قصير جدًا");
     var fullUrl = this._isArchiveUrl(chapterUrl) ? String(chapterUrl) : this._absUrl(chapterUrl);
     if (this._isArchiveUrl(chapterUrl)) throw new Error("الأرشيف للقراءة فقط — علّق على الفصل في الموقع الحالي");
     var pageRes = await _fetchCachedPage(fullUrl, ctx);
@@ -865,7 +871,7 @@ registerExtension({
     if (!ids.create) throw new Error("تعذر تجهيز التعليقات (تحديث الموقع؟)");
     var parentRaw = input && input.parentId ? String(input.parentId).trim() : "";
     var created = await this._nxCall(fullUrl, ids.create, {
-      chapterId: chapterId, parentId: parentRaw || null, body: body
+      chapterId: chapterId, parentId: parentRaw || null, body: body, isSpoiler: false
     }, ctx, "فشل نشر التعليق");
     this._nxBustChapter(fullUrl);
     var d = created && created.data ? created.data : created;

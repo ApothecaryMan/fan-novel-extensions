@@ -66,7 +66,7 @@ describe("site:truthnovel (Nexus live)", () => {
     expect(ext.id).toBe("site:truthnovel");
     expect(ext.name).toBe("سيد الحقيقة");
     expect(ext.lang).toBe("ar");
-    expect(ext.version).toBe("1.6.0");
+    expect(ext.version).toBe("1.6.1");
     expect(ext.apiVersion).toBe(2);
     expect(ext.baseUrl).toBe("https://truthnovel.top");
   });
@@ -114,6 +114,8 @@ describe("site:truthnovel (Nexus live)", () => {
     expect(res.comments).toHaveLength(2);
     expect(res.comments[0]).toMatchObject({ id: "cm1", parentId: null, author: "az_xx", likes: 2 });
     expect(res.comments[0].authorAvatar).toBe("https://truthnovel.top/media/avatars/a.webp");
+    expect(res.comments[0].authorUsername).toBe("az_xx");
+    expect(res.comments[1].authorUsername).toBe("black");
     expect("authorAvatar" in res.comments[1]).toBe(false);
     expect(res.comments[1]).toMatchObject({ id: "cm2", parentId: "cm1", author: "black", likes: 0 });
     expect(res.comments[0].createdAt).toBeLessThan(res.comments[1].createdAt);

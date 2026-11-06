@@ -15,7 +15,7 @@
 // @id site:truthnovel
 // @name سيد الحقيقة
 // @lang ar
-// @version 1.6.0
+// @version 1.6.1
 // @apiVersion 2
 // @baseUrl https://truthnovel.top
 
@@ -137,7 +137,7 @@ registerExtension({
   id: "site:truthnovel",
   name: "سيد الحقيقة",
   lang: "ar",
-  version: "1.6.0",
+  version: "1.6.1",
   apiVersion: 2,
   baseUrl: "https://truthnovel.top",
 
@@ -469,6 +469,9 @@ registerExtension({
       // field the host adapter reads and forwards as the app's authorAvatarUrl.
       var avatar = n.author && (n.author.image || n.author.avatar);
       if (avatar) entry.authorAvatar = this._absUrl(String(avatar));
+      // The login handle behind the display name: the profile history page
+      // addresses /u/<username>, and the two differ for stylized names.
+      if (n.author && n.author.username) entry.authorUsername = String(n.author.username);
       // Comment attachments arrive inline as {url,width,height} (null when
       // none); the host caps the strip at four, one is all the site sends.
       if (n.image && n.image.url) entry.images = [this._absUrl(String(n.image.url))];

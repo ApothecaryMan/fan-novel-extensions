@@ -15,7 +15,7 @@
 // @id site:truthnovel
 // @name سيد الحقيقة
 // @lang ar
-// @version 1.4.0
+// @version 1.5.1
 // @apiVersion 2
 // @baseUrl https://truthnovel.top
 
@@ -137,7 +137,7 @@ registerExtension({
   id: "site:truthnovel",
   name: "سيد الحقيقة",
   lang: "ar",
-  version: "1.4.0",
+  version: "1.5.1",
   apiVersion: 2,
   baseUrl: "https://truthnovel.top",
 
@@ -495,8 +495,10 @@ registerExtension({
         url: chapterUrl
       };
       // Nexus serves real avatars at /media/avatars/*.webp (null = none).
+      // Keyed `authorAvatar` (not `authorAvatarUrl`): that is the raw-extension
+      // field the host adapter reads and forwards as the app's authorAvatarUrl.
       var avatar = n.author && (n.author.image || n.author.avatar);
-      if (avatar) entry.authorAvatarUrl = this._absUrl(String(avatar));
+      if (avatar) entry.authorAvatar = this._absUrl(String(avatar));
       out.push(entry);
       if (n.replies && n.replies.length) this._flattenInitial(n.replies, chapterUrl, out);
     }
@@ -574,21 +576,46 @@ registerExtension({
    * Recent comments of a reader from their public /u/<username> page.
    * Read-only and login-free; the page shows recent items only.
    */
+  /**
+   * Previous comments of a reader from their public /u/<username> page.
+   *
+   * Verified live against the Nexus profile page: a header card carries the
+   * display name (<h1>), the handle, the join date ("انضم في ...") and the
+   * exact total ("145 تعليق"), then a #comments list of 20 `<li class="panel">`
+   * cards per page (`?page=N`, pager links are same-profile ?page=N anchors).
+   * Each card links its chapter (`/read/<slug>/<num>#comments`, numbers use
+   * thousands separators: "الفصل 2,546") and stamps an ISO <time datetime>.
+   * The site shows no per-comment likes here, so likes stay unknown (null)
+   * and cards render no number rather than a wrong zero.
+   */
   getAuthorComments: async function (authorName, page, ctx) {
     var name = (authorName || "").trim();
     if (!name) return { authorName: "", totalComments: 0, totalLikes: null, comments: [], hasMore: false };
-    var pageNum = typeof page === "number" && page >= 1 ? page : 1;
-    if (pageNum > 1) {
-      return { authorName: name, totalComments: 0, totalLikes: null, comments: [], hasMore: false };
-    }
-    var profileUrl = this.baseUrl.replace(/\/$/, "") + "/u/" + encodeURIComponent(name);
+    var pageNum = typeof page === "number" && page >= 1 ? Math.floor(page) : 1;
+    var base = this.baseUrl.replace(/\/$/, "") + "/u/" + encodeURIComponent(name);
+    var profileUrl = pageNum > 1 ? base + "?page=" + pageNum : base;
     var res;
     try { res = await _fetchCachedPage(profileUrl, ctx); }
     catch (e) { return { authorName: name, totalComments: 0, totalLikes: null, comments: [], hasMore: false }; }
     if (!res || !res.ok || !res.text) {
       return { authorName: name, totalComments: 0, totalLikes: null, comments: [], hasMore: false };
     }
-    var html = res.text;
+    // Strip React SSR comment nodes first: they sit between every text pair
+    // ("145<!-- --> تعليق", "لورد الحقيقة<!-- --> · الفصل <!-- -->2,546")
+    // and break plain-text matching as well as tag stripping.
+    var html = res.text.replace(/<!--[\s\S]*?-->/g, "");
+    // No profile header means the user does not exist (the site answers 200
+    // with its generic shell). A real but silent user still carries the
+    // header with a zero count, so this stays "not found", not "no data".
+    if (html.indexOf("انضم في") === -1) {
+      return { authorName: name, totalComments: 0, totalLikes: null, comments: [], hasMore: false };
+    }
+    var display = name;
+    var h1 = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+    if (h1) {
+      var dn = this._decodeEntities(this._stripTags(h1[1])).trim();
+      if (dn) display = dn;
+    }
     var total = 0;
     var tm = this._toLatinDigits(html).match(/([\d,]+)\s*تعليق/);
     if (tm) total = parseInt(tm[1].replace(/,/g, ""), 10) || 0;
@@ -601,21 +628,33 @@ registerExtension({
       var link = hrefM ? hrefM[1] : "";
       var chUrl = link ? this._absUrl(link.split("#")[0]) : "";
       var labelM = item.match(/<a[^>]*>([\s\S]*?)<\/a>/i);
-      var label = labelM ? this._decodeEntities(this._stripTags(labelM[1])).trim() : "";
+      var label = labelM ? this._decodeEntities(this._stripTags(labelM[1])).trim().replace(/\s+/g, " ") : "";
       var bodyM = item.match(/<\/a>[\s\S]*?<p[^>]*>([\s\S]*?)<\/p>/i) || item.match(/<p[^>]*>([\s\S]*?)<\/p>/i);
       var body = bodyM ? this._decodeEntities(this._stripTags(bodyM[1])).trim() : "";
       if (!body) continue;
       var timeM = item.match(/<time[^>]+datetime="([^"]*)"/i);
+      var ts = timeM ? (Date.parse(timeM[1]) || Date.now()) : Date.now();
       comments.push({
-        id: chUrl + "#" + comments.length,
+        // Stable across pages: the old per-page index collided, so page 2
+        // cards were dropped as duplicates of page 1 by the history screen.
+        id: chUrl + "#" + ts,
         body: body,
-        createdAt: timeM ? (Date.parse(timeM[1]) || Date.now()) : Date.now(),
+        createdAt: ts,
         chapterTitle: label || "لورد الحقيقة",
         chapterUrl: chUrl
       });
     }
     if (!total) total = comments.length;
-    return { authorName: name, totalComments: total, totalLikes: null, comments: comments, hasMore: false };
+    // The pager links are same-profile ?page=N anchors; the highest N is the
+    // last page. A single-page profile carries no pager at all.
+    var lastPage = pageNum;
+    var pgRe = /\/u\/[^"?\s]+\?page=(\d+)/g;
+    var pm;
+    while ((pm = pgRe.exec(html)) !== null) {
+      var pn = parseInt(pm[1], 10);
+      if (!isNaN(pn) && pn > lastPage) lastPage = pn;
+    }
+    return { authorName: display, totalComments: total, totalLikes: null, comments: comments, hasMore: lastPage > pageNum };
   },
 
   // ---------------------------------------------------------------

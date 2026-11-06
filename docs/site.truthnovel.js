@@ -15,7 +15,7 @@
 // @id site:truthnovel
 // @name سيد الحقيقة
 // @lang ar
-// @version 1.5.0
+// @version 1.5.1
 // @apiVersion 2
 // @baseUrl https://truthnovel.top
 
@@ -137,7 +137,7 @@ registerExtension({
   id: "site:truthnovel",
   name: "سيد الحقيقة",
   lang: "ar",
-  version: "1.5.0",
+  version: "1.5.1",
   apiVersion: 2,
   baseUrl: "https://truthnovel.top",
 
@@ -495,8 +495,10 @@ registerExtension({
         url: chapterUrl
       };
       // Nexus serves real avatars at /media/avatars/*.webp (null = none).
+      // Keyed `authorAvatar` (not `authorAvatarUrl`): that is the raw-extension
+      // field the host adapter reads and forwards as the app's authorAvatarUrl.
       var avatar = n.author && (n.author.image || n.author.avatar);
-      if (avatar) entry.authorAvatarUrl = this._absUrl(String(avatar));
+      if (avatar) entry.authorAvatar = this._absUrl(String(avatar));
       out.push(entry);
       if (n.replies && n.replies.length) this._flattenInitial(n.replies, chapterUrl, out);
     }

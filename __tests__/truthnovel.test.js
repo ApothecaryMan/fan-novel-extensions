@@ -31,11 +31,28 @@ const CHAPTER_PAGE = `
 </body></html>
 `;
 
+// Faithful slice of the live Nexus /u/ profile page: React SSR comment
+// nodes between every text pair, display name in <h1>, exact total, 20
+// cards per page, and same-profile ?page=N pager anchors.
 const USER_PAGE = `
 <!DOCTYPE html><html lang="ar"><head><title>@az_xx · Nexus Novels</title></head><body>
-<h1 class="text-3xl font-bold">az_xx</h1>
-<span>1 تعليق</span>
-<ul class="space-y-3"><li class="panel p-4"><a class="text-xs" href="/read/لورد-الحقيقة/2525#comments">لورد الحقيقة · الفصل 2,525</a><p class="mt-2">اول تعليق</p><time datetime="2026-10-27T14:46:14.335Z">27 أكتوبر 2026</time></li></ul>
+<div><h1 class="text-3xl font-bold">az_xx</h1></div><p><bdi>@<!-- -->az_xx</bdi></p>
+<span>انضم في <!-- -->23 نوفمبر 2025</span><span>3<!-- --> تعليق</span>
+<section id="comments"><h2>التعليقات<span>3</span></h2><ul class="space-y-3"><li class="panel p-4"><a class="text-xs text-ink-soft hover:text-foreground" href="/read/لورد-الحقيقة/2546#comments">لورد الحقيقة<!-- --> · الفصل <!-- -->2,546</a><p class="mt-2 line-clamp-3 whitespace-pre-line text-sm leading-7">اول تعليق</p><time dateTime="2026-10-27T14:46:14.335Z" class="mt-2 block text-xs text-faint">27 أكتوبر 2026</time></li><li class="panel p-4"><a class="text-xs text-ink-soft hover:text-foreground" href="/read/لورد-الحقيقة/2545#comments">لورد الحقيقة<!-- --> · الفصل <!-- -->2,545</a><p class="mt-2 line-clamp-3 whitespace-pre-line text-sm leading-7">ثاني تعليق</p><time dateTime="2026-10-26T10:00:00.000Z" class="mt-2 block text-xs text-faint">26 أكتوبر 2026</time></li></ul><a href="/u/az_xx?page=2#comments">2</a></div></section>
+</body></html>
+`;
+
+const USER_PAGE_2 = `
+<!DOCTYPE html><html lang="ar"><head><title>@az_xx · Nexus Novels</title></head><body>
+<div><h1 class="text-3xl font-bold">az_xx</h1></div>
+<span>انضم في <!-- -->23 نوفمبر 2025</span><span>3<!-- --> تعليق</span>
+<section id="comments"><ul class="space-y-3"><li class="panel p-4"><a href="/read/لورد-الحقيقة/2544#comments">لورد الحقيقة<!-- --> · الفصل <!-- -->2,544</a><p>ثالث تعليق</p><time dateTime="2026-10-25T10:00:00.000Z">25 أكتوبر 2026</time></li></ul></div></section>
+</body></html>
+`;
+
+const USER_MISSING = `
+<!DOCTYPE html><html lang="ar"><head><title>@ghost · Nexus Novels</title></head><body>
+<main id="main"></main>
 </body></html>
 `;
 
@@ -48,7 +65,7 @@ describe("site:truthnovel (Nexus live)", () => {
     expect(ext.id).toBe("site:truthnovel");
     expect(ext.name).toBe("سيد الحقيقة");
     expect(ext.lang).toBe("ar");
-    expect(ext.version).toBe("1.4.0");
+    expect(ext.version).toBe("1.5.1");
     expect(ext.apiVersion).toBe(2);
     expect(ext.baseUrl).toBe("https://truthnovel.top");
   });
@@ -85,8 +102,8 @@ describe("site:truthnovel (Nexus live)", () => {
     expect(res.count).toBe(23);
     expect(res.comments).toHaveLength(2);
     expect(res.comments[0]).toMatchObject({ id: "cm1", parentId: null, author: "az_xx", likes: 2 });
-    expect(res.comments[0].authorAvatarUrl).toBe("https://truthnovel.top/media/avatars/a.webp");
-    expect("authorAvatarUrl" in res.comments[1]).toBe(false);
+    expect(res.comments[0].authorAvatar).toBe("https://truthnovel.top/media/avatars/a.webp");
+    expect("authorAvatar" in res.comments[1]).toBe(false);
     expect(res.comments[1]).toMatchObject({ id: "cm2", parentId: "cm1", author: "black", likes: 0 });
     expect(res.comments[0].createdAt).toBeLessThan(res.comments[1].createdAt);
   });
@@ -104,12 +121,31 @@ describe("site:truthnovel (Nexus live)", () => {
     const ctx = mockCtx({ "/u/az_xx": ok(USER_PAGE) });
     const res = await ext.getAuthorComments("az_xx", 1, ctx);
     expect(res.authorName).toBe("az_xx");
-    expect(res.totalComments).toBe(1);
+    expect(res.totalComments).toBe(3);
     expect(res.totalLikes).toBeNull();
-    expect(res.comments).toHaveLength(1);
+    expect(res.comments).toHaveLength(2);
     expect(res.comments[0].body).toBe("اول تعليق");
-    expect(res.comments[0].chapterUrl).toContain("/read/");
+    expect(res.comments[0].chapterUrl).toBe("https://truthnovel.top/read/لورد-الحقيقة/2546");
+    expect(res.comments[0].chapterTitle).toContain("2,546");
+    expect(res.comments[0].id).toContain(String(Date.parse("2026-10-27T14:46:14.335Z")));
+    expect(res.hasMore).toBe(true);
+  });
+
+  it("pages the profile history and stops at the last page", async () => {
+    const fresh = loadExtension("site.truthnovel.js");
+    const ctx = mockCtx({ "/u/az_xx?page=2": ok(USER_PAGE_2) });
+    const res = await fresh.getAuthorComments("az_xx", 2, ctx);
+    expect(res.comments).toHaveLength(1);
+    expect(res.comments[0].body).toBe("ثالث تعليق");
+    expect(res.totalComments).toBe(3);
     expect(res.hasMore).toBe(false);
+  });
+
+  it("returns empty for an unknown user instead of inventing comments", async () => {
+    const fresh = loadExtension("site.truthnovel.js");
+    const ctx = mockCtx({ "/u/ghost": ok(USER_MISSING) });
+    const res = await fresh.getAuthorComments("ghost", 1, ctx);
+    expect(res).toEqual({ authorName: "ghost", totalComments: 0, totalLikes: null, comments: [], hasMore: false });
   });
 
 

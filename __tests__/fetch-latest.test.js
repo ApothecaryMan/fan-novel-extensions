@@ -29,18 +29,11 @@ describe("cheap dirty-check contract", () => {
     expect(posts).toBe(1);
   });
 
-  it("truthnovel clean returns [] instead of proof-of-fresh", async () => {
+  it("truthnovel clean returns [] when nothing is newer", async () => {
     const ext = loadExtension("site.truthnovel.js");
-    const ctx = mockCtx({
-      "/wp-json/wp/v2/posts": () => ({
-        ...ok(JSON.stringify([
-          { id: 2, link: "https://truthnovel.top/2-x/", title: { rendered: "2 -ب" }, date_gmt: "2026-09-02T00:00:00" },
-          { id: 1, link: "https://truthnovel.top/1-x/", title: { rendered: "1 -أ" }, date_gmt: "2026-09-01T00:00:00" }
-        ])),
-        headers: { "x-wp-total": "2", "x-wp-totalpages": "1" }
-      })
-    });
-    const res = await ext.fetchLatestChapters("https://truthnovel.top/?w4pl=257", 2, ctx);
+    const page = '<html><body><script>var x={"chapters":[{"number":1,"title":"أ","publishedAt":"2026-01-01T00:00:00.000Z"},{"number":2,"title":"ب","publishedAt":"2026-01-02T00:00:00.000Z"}]};</script></body></html>';
+    const ctx = mockCtx({ "novels/": ok(page) });
+    const res = await ext.fetchLatestChapters("https://truthnovel.top/novels/لورد-الحقيقة", 2, ctx);
     expect(res).toEqual([]);
   });
 

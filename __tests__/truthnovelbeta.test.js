@@ -68,7 +68,7 @@ describe("site:truthnovelbeta (Nexus live + Wayback fallback)", () => {
     expect(ext.id).toBe("site:truthnovelbeta");
     expect(ext.name).toContain("Beta");
     expect(ext.lang).toBe("ar");
-    expect(ext.version).toBe("1.3.0");
+    expect(ext.version).toBe("1.3.1");
     expect(ext.apiVersion).toBe(2);
     expect(ext.baseUrl).toBe("https://truthnovel.top");
     const old = loadExtension("site.truthnovel.js");
@@ -92,7 +92,7 @@ describe("site:truthnovelbeta (Nexus live + Wayback fallback)", () => {
     // network, which is exactly what broke live (CDX timeouts in-app).
     const fresh = loadExtension("site.truthnovelbeta.js");
     const chapters = await fresh.parseChapterList(NOVEL_URL, mockCtx({ [NOVEL_URL]: ok(NOVEL_PAGE) }));
-    expect(chapters.length).toBeGreaterThan(1000);
+    expect(chapters.length).toBeGreaterThan(900);
     expect(chapters[0].number).toBe(1);
     expect(chapters[chapters.length - 1].number).toBe(2525);
     const live = chapters.find((c) => c.number === 2525);
@@ -102,9 +102,9 @@ describe("site:truthnovelbeta (Nexus live + Wayback fallback)", () => {
     expect(arch.url).toContain("web.archive.org/web/20250115184928id_/");
     expect(arch.url).toContain("truthnovel.top/1000-");
     expect(arch.title).toContain("1000");
-    // List-only entries (no verified capture) fall back to a partial timestamp.
-    const untym = chapters.find((c) => c.number === 2);
-    expect(untym.url).toContain("web.archive.org/web/2026id_/");
+    // Every baked archive entry carries an exact capture timestamp —
+    // unverified entries were pruned so a listed chapter always opens.
+    expect(chapters.filter((c) => c.number !== 2525).every((c) => /web\/\d{14}id_\//.test(c.url))).toBe(true);
     // Numeric-only slugs (attachment junk like 4282-2) are excluded at build.
     expect(chapters.map((c) => c.number)).not.toContain(4282);
   });
@@ -327,6 +327,42 @@ describe("site:truthnovelbeta (Nexus live + Wayback fallback)", () => {
     const fresh = loadExtension("site.truthnovelbeta.js");
     const ctx = mockCtx({});
     await expect(fresh.postComment(READ_URL, { body: "x", siteUserId: "u1" }, ctx)).rejects.toThrow(/قصير/);
+  });
+
+  it("retries an archived fetch once after a transient failure", async () => {
+    const archUrl = "https://web.archive.org/web/20200101000000id_/https://truthnovel.top/9-x/";
+    let hits = 0;
+    const ctx = mockCtx({
+      [archUrl]: () => {
+        hits += 1;
+        if (hits === 1) return { ok: false, status: 503, text: "" };
+        return ok("<html><body><div class=\"bs-blog-post\"><p>نص بعد إعادة المحاولة</p></div></body></html>");
+      }
+    });
+    const fresh = loadExtension("site.truthnovelbeta.js");
+    const content = await fresh.parseChapterContent(archUrl, ctx);
+    expect(content).toContain("نص بعد إعادة المحاولة");
+    expect(hits).toBe(2);
+  });
+
+  it("falls back to the nearest snapshot when the exact one is gone", async () => {
+    const exact = "https://web.archive.org/web/20200101000000id_/https://truthnovel.top/8-x/";
+    const ctx = mockCtx({
+      "20200101000000id_": () => ({ ok: false, status: 404, text: "gone" }),
+      "2026id_/https://truthnovel.top/8-x/": () => ok("<html><body><div class=\"bs-blog-post\"><p>نص من لقطة بديلة</p></div></body></html>")
+    });
+    const fresh = loadExtension("site.truthnovelbeta.js");
+    const content = await fresh.parseChapterContent(exact, ctx);
+    expect(content).toContain("نص من لقطة بديلة");
+  });
+
+  it("reports an archived chapter as missing when no snapshot answers", async () => {
+    const exact = "https://web.archive.org/web/20200101000000id_/https://truthnovel.top/7-x/";
+    const ctx = mockCtx({
+      "web.archive.org": () => ({ ok: false, status: 404, text: "gone" })
+    });
+    const fresh = loadExtension("site.truthnovelbeta.js");
+    await expect(fresh.parseChapterContent(exact, ctx)).rejects.toThrow(/الأرشيف لا يحتوي/);
   });
 
   it("decodes entities and parses Arabic relative times", async () => {

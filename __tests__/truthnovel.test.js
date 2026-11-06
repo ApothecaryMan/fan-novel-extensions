@@ -19,6 +19,7 @@ const NOVEL_PAGE = `
 <span>المؤلف: اسلام النجار</span>
 <span>367 قراءة</span><span>2 متابِع</span>
 <span>مستمرة</span>
+<p>الحالة: <!-- -->مستمرة</p>
 <script>self.__next_f.push([1,"42:[\\"$\\",\\"section\\",null,{\\"children\\":[{\\"slug\\":\\"لورد-الحقيقة\\",\\"chapters\\":[{\\"id\\":\\"c1\\",\\"number\\":2525,\\"title\\":\\"رقم مميز\\",\\"access\\":\\"FREE\\",\\"publishedAt\\":\\"2026-10-27T14:32:06.497Z\\"}]}]}"])</script>
 </body></html>
 `;
@@ -65,7 +66,7 @@ describe("site:truthnovel (Nexus live)", () => {
     expect(ext.id).toBe("site:truthnovel");
     expect(ext.name).toBe("سيد الحقيقة");
     expect(ext.lang).toBe("ar");
-    expect(ext.version).toBe("1.5.1");
+    expect(ext.version).toBe("1.6.0");
     expect(ext.apiVersion).toBe(2);
     expect(ext.baseUrl).toBe("https://truthnovel.top");
   });
@@ -79,6 +80,16 @@ describe("site:truthnovel (Nexus live)", () => {
     expect(info.coverUrl).toContain("truthnovel.top/media/covers/");
     expect(info.summary).toContain("عظمة زيوس");
     expect(info.readersCount).toBe("367");
+  });
+
+  it("keeps the header status when a chapter title disagrees", async () => {
+    const page = NOVEL_PAGE.replace(
+      'رقم مميز',
+      'خطة روبين المتوقفة'
+    );
+    const fresh = loadExtension("site.truthnovel.js");
+    const info = await fresh.parseNovelInfo(NOVEL_URL, mockCtx({ [NOVEL_URL]: ok(page) }));
+    expect(info.status).toBe("مستمرة");
   });
 
   it("lists the live chapters from the novel page", async () => {
@@ -106,6 +117,40 @@ describe("site:truthnovel (Nexus live)", () => {
     expect("authorAvatar" in res.comments[1]).toBe(false);
     expect(res.comments[1]).toMatchObject({ id: "cm2", parentId: "cm1", author: "black", likes: 0 });
     expect(res.comments[0].createdAt).toBeLessThan(res.comments[1].createdAt);
+  });
+
+  it("forwards reply totals and comment attachments", async () => {
+    const mini = '<html><body><script>var x={\\"initialPage\\":{\\"comments\\":[{\\"id\\":\\"c1\\",\\"parentId\\":null,\\"body\\":\\"نص\\",\\"createdAt\\":\\"2026-10-27T14:46:14.335Z\\",\\"replyCount\\":3,\\"reactionCount\\":0,\\"reactions\\":{},\\"author\\":{\\"name\\":\\"a\\"},\\"image\\":{\\"url\\":\\"/media/comments/x.webp\\"}}],\\"nextCursor\\":null,\\"total\\":1}};</script></body></html>';
+    const otherUrl = READ_URL.replace("/2525", "/2524");
+    const ctx = mockCtx({ [otherUrl]: ok(mini) });
+    const res = await ext.getComments(otherUrl, ctx);
+    expect(res.comments).toHaveLength(1);
+    expect(res.comments[0]).toMatchObject({ id: "c1", repliesTotal: 3 });
+    expect(res.comments[0].images).toEqual(["https://truthnovel.top/media/comments/x.webp"]);
+  });
+
+  it("answers thread replies from the embedded page without paging", async () => {
+    let posts = 0;
+    const ctx = mockCtx({
+      [READ_URL]: (url, init) => {
+        if (init && init.method === "POST") { posts += 1; return ok(""); }
+        return ok(CHAPTER_PAGE);
+      }
+    });
+    const fresh = loadExtension("site.truthnovel.js");
+    const res = await fresh.getCommentReplies(READ_URL, "cm1", "cm1", ctx);
+    expect(res.comments.map((c) => c.id)).toEqual(["cm2"]);
+    expect(posts).toBe(0);
+  });
+
+  it("sums exact chapter views instead of the rounded stat", async () => {
+    const page = NOVEL_PAGE.replace(
+      '{\\"id\\":\\"c1\\",\\"number\\":2525',
+      '{\\"id\\":\\"c1\\",\\"number\\":2525,\\"viewCount\\":1500},{\\"id\\":\\"c2\\",\\"number\\":2524,\\"title\\":\\"zzz\\",\\"access\\":\\"FREE\\",\\"publishedAt\\":\\"2026-10-26T14:32:06.497Z\\",\\"viewCount\\":500}',
+    );
+    const fresh = loadExtension("site.truthnovel.js");
+    const res = await fresh.getTotalViews(NOVEL_URL, mockCtx({ [NOVEL_URL]: ok(page) }));
+    expect(res).toEqual({ count: 2000 });
   });
 
   it("getCommentCount reads the embedded total without a second fetch", async () => {
@@ -311,11 +356,7 @@ describe("site:truthnovel (Nexus live)", () => {
     await expect(fresh.postComment(READ_URL, { body: "x", siteUserId: "u1" }, ctx)).rejects.toThrow(/قصير/);
   });
 
-  it("decodes entities and parses Arabic relative times", async () => {
+  it("decodes entities", async () => {
     expect(ext._decodeEntities("a&rlm;b")).toBe("a\u200Fb");
-    const now = Date.now();
-    const sixH = ext._parseDate("منذ 6 ساعات", now);
-    expect(sixH).toBeGreaterThan(now - 6 * 60 * 60 * 1000 - 60000);
-    expect(sixH).toBeLessThanOrEqual(now);
   });
 });

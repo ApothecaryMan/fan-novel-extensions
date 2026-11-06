@@ -15,7 +15,7 @@
 // @id site:truthnovel
 // @name سيد الحقيقة
 // @lang ar
-// @version 1.5.1
+// @version 1.6.0
 // @apiVersion 2
 // @baseUrl https://truthnovel.top
 
@@ -137,7 +137,7 @@ registerExtension({
   id: "site:truthnovel",
   name: "سيد الحقيقة",
   lang: "ar",
-  version: "1.5.1",
+  version: "1.6.0",
   apiVersion: 2,
   baseUrl: "https://truthnovel.top",
 
@@ -159,6 +159,21 @@ registerExtension({
 
   _novelUrl: function () {
     return this.baseUrl.replace(/\/$/, "") + "/novels/" + this._NOVEL_SLUG;
+  },
+
+  // The novel page (~1MB RSC payload) is fetched once per TTL window and then
+  // parsed once: info, chapter list, total views and search all share the
+  // result instead of each re-scanning the same megabyte.
+  _parsedMemo: null,
+  _parsedNovelPage: async function (ctx) {
+    var url = this._novelUrl();
+    var res = await _fetchCachedPage(url, ctx);
+    if (!res || !res.ok || !res.text) throw new Error("فشل جلب صفحة الرواية");
+    var memo = this._parsedMemo;
+    if (memo && memo.url === url && memo.size === res.text.length) return memo.parsed;
+    var parsed = this._parseNovelPage(res.text);
+    this._parsedMemo = { url: url, size: res.text.length, parsed: parsed };
+    return parsed;
   },
 
   _readUrl: function (number) {
@@ -226,62 +241,9 @@ registerExtension({
   _toLatinDigits: function (str) {
     if (!str) return "";
     return String(str)
-      .replace(/[[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]]/g, function (d) { return String(d.charCodeAt(0) - 0x660); })
-      .replace(/[[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]]/g, function (d) { return String(d.charCodeAt(0) - 0x6F0); });
-  },
-
-  _parseDate: function (raw, nowMs) {
-    if (!raw) return undefined;
-    var str = this._toLatinDigits(String(raw).trim());
-    if (!str) return undefined;
-    var now = (typeof nowMs === "number" && nowMs > 0) ? nowMs : Date.now();
-    if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
-      var t = Date.parse(str);
-      if (!isNaN(t)) return t;
-    }
-    var rel = str.replace(/،/g, " ");
-    var dualUnit = null;
-    if (/ساعتين/.test(rel)) dualUnit = "hours2";
-    else if (/دقيقتين/.test(rel)) dualUnit = "minutes2";
-    else if (/يومين/.test(rel)) dualUnit = "days2";
-    else if (/أسبوعين|اسبوعين/.test(rel)) dualUnit = "weeks2";
-    else if (/شهرين/.test(rel)) dualUnit = "months2";
-    else if (/سنتين|عامين/.test(rel)) dualUnit = "years2";
-    var mNum = rel.match(/(\d+)\s*(?:من\s*)?(?:ثاني|ثانية|ثواني|دقيق|دقيقة|دقائق|ساع|ساعة|ساعات|يوم|أيام|ايام|أسبوع|اسبوع|أسابيع|اسابيع|شهر|شهور|أشهر|اشهر|سنة|سنوات|عام|أعوام|اعوام)/);
-    if (!mNum) mNum = rel.match(/(\d+)/);
-    if (/(منذ|قبل|من\s*قبل)\s/.test(rel) || /^(منذ|قبل)/.test(rel) || dualUnit) {
-      var amount = dualUnit ? 2 : (mNum ? parseInt(mNum[1], 10) : NaN);
-      if (!isNaN(amount)) {
-        var delta = 0;
-        if (/ثان/.test(rel)) delta = amount * 1000;
-        else if (/دقيق|دقائق|دقيقة/.test(rel) || dualUnit === "minutes2") delta = amount * 60 * 1000;
-        else if (/ساع/.test(rel) || dualUnit === "hours2") delta = amount * 60 * 60 * 1000;
-        else if (/يوم|أيام|ايام/.test(rel) || dualUnit === "days2") delta = amount * 24 * 60 * 60 * 1000;
-        else if (/أسبوع|اسبوع/.test(rel) || dualUnit === "weeks2") delta = amount * 7 * 24 * 60 * 60 * 1000;
-        else if (/شهر|شهور|أشهر|اشهر/.test(rel) || dualUnit === "months2") delta = amount * 30 * 24 * 60 * 60 * 1000;
-        else if (/سنة|سنوات|عام|أعوام|اعوام/.test(rel) || dualUnit === "years2") delta = amount * 365 * 24 * 60 * 60 * 1000;
-        if (delta > 0) return now - delta;
-      } else if (/الآن|الان|just now/i.test(rel)) {
-        return now;
-      }
-    }
-    return undefined;
-  },
-
-  _parseChapterNumber: function (rawTitle) {
-    var latin = this._toLatinDigits(rawTitle || "");
-    var m = latin.match(/^(\d+(?:\.\d+)*)/);
-    if (!m) return 0;
-    var parts = m[1].split(".");
-    if (parts.length <= 2) {
-      var v = parseFloat(m[1]);
-      return isNaN(v) ? 0 : v;
-    }
-    var head = parseInt(parts[0], 10);
-    var tail = parts.slice(1).join("");
-    var frac = parseFloat("0." + tail);
-    if (isNaN(head)) return 0;
-    return head + (isNaN(frac) ? 0 : frac);
+      .replace(/[\u0660-\u0669]/g, function (d) { return String(d.charCodeAt(0) - 0x660); })
+      .replace(/[\u06F0-\u06F9]/g, function (d) { return String(d.charCodeAt(0) - 0x6F0); })
+      .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, "");
   },
 
   _meta: function (html, prop) {
@@ -307,9 +269,17 @@ registerExtension({
     if (cover && cover.charAt(0) === "/") cover = self._absUrl(cover);
     if (!cover) cover = self._coverFallback;
     var summary = self._decodeEntities(self._meta(html, "og:description") || self._meta(html, "description")).trim();
+    // Scoped to the header's "الحالة:" label: the old whole-page regex
+    // matched chapter titles (verified live: ch.1300 "خطة روبين المتوقفة"
+    // flipped an ongoing novel to "متوقفة"). SSR comment nodes may sit
+    // between the label and the value.
     var status = "مستمرة";
-    if (/متوقفة/.test(html)) status = "متوقفة";
-    else if (/مكتملة/.test(html)) status = "مكتملة";
+    var stM = html.match(/الحالة:(?:<!--[\s\S]*?-->|\s)*([^\s<"']+)/);
+    if (stM) {
+      if (/متوقف/.test(stM[1])) status = "متوقفة";
+      else if (/مكتمل/.test(stM[1])) status = "مكتملة";
+      else if (/مستمر/.test(stM[1])) status = "مستمرة";
+    }
     var readersCount;
     try {
       var pairRe = /<dt[\s\S]*?<\/dt>\s*<dd[^>]*>([^<]*)<\/dd>/gi;
@@ -328,6 +298,7 @@ registerExtension({
       if (rm) readersCount = rm[1].replace(/,/g, "");
     }
     var chapters = [];
+    var viewsSum = 0;
     var arr = _extractArray(html, "chapters");
     if (arr) {
       var objRe = /\{([^{}]*)\}/g;
@@ -341,10 +312,13 @@ registerExtension({
         var chTitle = titleM ? _unescapeJs(titleM[1]) : "";
         var dateM = body.match(/"publishedAt"\s*:\s*"([^"]*)"/);
         var ts = dateM ? Date.parse(dateM[1]) : NaN;
+        var vwM = body.match(/"viewCount"\s*:\s*(\d+)/);
+        var vw = vwM ? parseInt(vwM[1], 10) : 0;
+        if (!isNaN(vw) && vw > 0) viewsSum += vw;
         chapters.push({ number: num, title: chTitle, publishedAt: isNaN(ts) ? 0 : ts });
       }
     }
-    return { title: title, author: author, cover: cover, summary: summary, status: status, readersCount: readersCount, chapters: chapters };
+    return { title: title, author: author, cover: cover, summary: summary, status: status, readersCount: readersCount, viewsSum: viewsSum, chapters: chapters };
   },
 
   /** Compact Arabic counters ("1.2 ألف", "367") -> plain digits. */
@@ -378,10 +352,8 @@ registerExtension({
 
   parseNovelInfo: async function (url, ctx) {
     var parsed = null;
-    try {
-      var res = await _fetchCachedPage(this._novelUrl(), ctx);
-      if (res && res.ok && res.text) parsed = this._parseNovelPage(res.text);
-    } catch (e) { parsed = null; }
+    try { parsed = await this._parsedNovelPage(ctx); }
+    catch (e) { parsed = null; }
     var info = {
       source: this.id,
       url: this._novelUrl(),
@@ -399,21 +371,19 @@ registerExtension({
 
   getTotalViews: async function (novelUrl, ctx) {
     try {
-      var res = await _fetchCachedPage(this._novelUrl(), ctx);
-      if (res && res.ok && res.text) {
-        var parsed = this._parseNovelPage(res.text);
-        var n = parsed.readersCount ? parseInt(parsed.readersCount, 10) : NaN;
-        if (!isNaN(n) && n >= 0) return { count: n };
-      }
+      var parsed = await this._parsedNovelPage(ctx);
+      // Exact sum of the per-chapter viewCounts the page already carries
+      // (verified live: it rounds to the displayed "8.5 مليون" stat).
+      if (parsed.viewsSum > 0) return { count: parsed.viewsSum };
+      var n = parsed.readersCount ? parseInt(parsed.readersCount, 10) : NaN;
+      if (!isNaN(n) && n >= 0) return { count: n };
     } catch (e) { /* unavailable */ }
     return { count: 0 };
   },
 
   parseChapterList: async function (novelUrl, ctx) {
     var out = [];
-    var res = await _fetchCachedPage(this._novelUrl(), ctx);
-    if (!res || !res.ok || !res.text) throw new Error("فشل جلب قائمة الفصول");
-    var parsed = this._parseNovelPage(res.text);
+    var parsed = await this._parsedNovelPage(ctx);
     for (var i = 0; i < parsed.chapters.length; i++) out.push(this._liveChapter(parsed.chapters[i]));
     out.sort(function (x, y) { return (x.number || 0) - (y.number || 0); });
     return out;
@@ -499,6 +469,12 @@ registerExtension({
       // field the host adapter reads and forwards as the app's authorAvatarUrl.
       var avatar = n.author && (n.author.image || n.author.avatar);
       if (avatar) entry.authorAvatar = this._absUrl(String(avatar));
+      // Comment attachments arrive inline as {url,width,height} (null when
+      // none); the host caps the strip at four, one is all the site sends.
+      if (n.image && n.image.url) entry.images = [this._absUrl(String(n.image.url))];
+      // Total reply count drives the thread's "view N replies" toggle; the
+      // flattened cards alone cannot say whether the thread is complete.
+      if (typeof n.replyCount === "number" && n.replyCount > 0) entry.repliesTotal = n.replyCount;
       out.push(entry);
       if (n.replies && n.replies.length) this._flattenInitial(n.replies, chapterUrl, out);
     }
@@ -568,8 +544,30 @@ registerExtension({
 
   getCommentReplies: async function (chapterUrl, parentId, rootId, ctx) {
     var target = String(rootId || parentId || "");
-    var res = await this.getComments(chapterUrl, ctx);
-    return { comments: res.comments.filter(function (c) { return c.parentId === target; }) };
+    // Fast path: the embedded first page already nests every reply under its
+    // parent. When the parent's own replyCount covers the loaded cards, this
+    // thread is complete and no cursor chain is needed for it.
+    try {
+      var pageRes = await _fetchCachedPage(this._absUrl(chapterUrl), ctx);
+      if (pageRes && pageRes.ok && pageRes.text) {
+        var raw = _extractObject(pageRes.text, "initialPage");
+        if (raw) {
+          var first = JSON.parse(raw);
+          var flat = this._flattenInitial(first.comments || [], this._absUrl(chapterUrl), []);
+          var want = -1;
+          for (var f = 0; f < flat.length; f++) {
+            if (String(flat[f].id) === target && typeof flat[f].repliesTotal === "number") {
+              want = flat[f].repliesTotal;
+              break;
+            }
+          }
+          var have = flat.filter(function (c) { return c.parentId === target; });
+          if (want >= 0 && have.length >= want) return { comments: have };
+        }
+      }
+    } catch (e) { /* fall through to the full fetch */ }
+    var full = await this.getComments(chapterUrl, ctx);
+    return { comments: full.comments.filter(function (c) { return c.parentId === target; }) };
   },
 
   /**
@@ -671,34 +669,49 @@ registerExtension({
   // login. Action ids rotate per site deploy and are re-parsed every time
   // (cached per session), so a redeploy cannot strand a hardcoded id.
   // ---------------------------------------------------------------
-  _nxActionCache: {},
+  // Action ids are build-level: identical for every chapter until the next
+  // site deploy, so one global slot replaces the old per-chapter map (which
+  // re-scanned up to ~19 chunks for every newly opened chapter).
+  _nxActionCache: null,
 
   /** create/react/list Server Action ids parsed out of the page chunks. */
   _nxActionIds: async function (readUrl, ctx) {
-    var key = this._normKey(readUrl);
-    if (this._nxActionCache[key]) return this._nxActionCache[key];
+    var self = this;
+    if (self._nxActionCache) return self._nxActionCache;
     var pageRes = await _fetchCachedPage(readUrl, ctx);
     if (!pageRes || !pageRes.ok || !pageRes.text) throw new Error("فشل فتح صفحة الفصل");
     var html = pageRes.text;
-    var found = {};
+    var urls = [];
+    var seen = {};
     var chunkRe = /src="(\/_next\/static\/chunks\/[^"]+\.js)"/g;
     var cm;
     while ((cm = chunkRe.exec(html)) !== null) {
-      var curl = this._absUrl(cm[1]);
-      var cres;
-      try { cres = await _fetchCachedPage(curl, ctx); }
-      catch (e) { continue; }
-      if (!cres || !cres.ok || !cres.text) continue;
-      var names = ["createCommentAction", "reactAction", "listCommentsAction"];
+      var curl = self._absUrl(cm[1]);
+      if (!seen[curl]) { seen[curl] = true; urls.push(curl); }
+    }
+    // One burst for all chunks instead of a sequential chain; every result
+    // lands in the page cache, so discovery costs one burst per session.
+    // Verified live (chunk 0lliyoc1bx8la.js): all comment actions ship in a
+    // single chunk, so the scan usually stops at the first hit.
+    var texts = await Promise.all(urls.map(function (u) {
+      return _fetchCachedPage(u, ctx).then(
+        function (r) { return (r && r.ok && r.text) ? r.text : ""; },
+        function () { return ""; });
+    }));
+    var found = {};
+    var names = ["createCommentAction", "reactAction", "listCommentsAction"];
+    for (var t = 0; t < texts.length; t++) {
+      var txt = texts[t];
+      if (!txt || txt.indexOf("createServerReference") === -1) continue;
       for (var i = 0; i < names.length; i++) {
         if (found[names[i]]) continue;
-        var am = cres.text.match(new RegExp("createServerReference\\)?\\(\"([0-9a-f]{10,})\"[^)]*\"" + names[i] + "\""));
+        var am = txt.match(new RegExp("createServerReference\\)?\\(\"([0-9a-f]{10,})\"[^)]*\"" + names[i] + "\""));
         if (am) found[names[i]] = am[1];
       }
-      if (found.createCommentAction && found.reactAction) break;
+      if (found.createCommentAction && found.reactAction && found.listCommentsAction) break;
     }
     var ids = { create: found.createCommentAction || "", react: found.reactAction || "", list: found.listCommentsAction || "" };
-    this._nxActionCache[key] = ids;
+    self._nxActionCache = ids;
     return ids;
   },
 
@@ -854,10 +867,8 @@ registerExtension({
     if (page && page > 1) return [];
     if (!this._novelMatches(query)) return [];
     var parsed = null;
-    try {
-      var res = await _fetchCachedPage(this._novelUrl(), ctx);
-      if (res && res.ok && res.text) parsed = this._parseNovelPage(res.text);
-    } catch (e) { parsed = null; }
+    try { parsed = await this._parsedNovelPage(ctx); }
+    catch (e) { parsed = null; }
     return this._onlyNovel(parsed);
   },
 

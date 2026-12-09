@@ -3,8 +3,8 @@ import { loadExtension, mockCtx, ok } from "./helpers.js";
 
 let ext;
 
-const NOVEL_URL = "https://truthnovel.top/novels/لورد-الحقيقة";
-const READ_URL = "https://truthnovel.top/read/لورد-الحقيقة/2525";
+const NOVEL_URL = "https://arabnovels.com/novels/lord-of-truth";
+const READ_URL = "https://arabnovels.com/read/lord-of-truth/2525";
 
 // Minimal but faithful slice of the live Nexus (Next.js) novel page: meta tags
 // plus the RSC flight payload carrying the chapter array (escaped quotes,
@@ -14,13 +14,13 @@ const NOVEL_PAGE = `
 <title>لورد الحقيقة · Nexus Novels</title>
 <meta property="og:title" content="لورد الحقيقة" />
 <meta property="og:description" content="عظمة زيوس الجامدة جدي" />
-<meta property="og:image" content="https://truthnovel.top/media/covers/cover1.webp" />
+<meta property="og:image" content="https://arabnovels.com/media/covers/cover1.webp" />
 </head><body>
 <span>المؤلف: اسلام النجار</span>
 <span>367 قراءة</span><span>2 متابِع</span>
 <span>مستمرة</span>
 <p>الحالة: <!-- -->مستمرة</p>
-<script>self.__next_f.push([1,"42:[\\"$\\",\\"section\\",null,{\\"children\\":[{\\"slug\\":\\"لورد-الحقيقة\\",\\"chapters\\":[{\\"id\\":\\"c1\\",\\"number\\":2525,\\"title\\":\\"رقم مميز\\",\\"access\\":\\"FREE\\",\\"publishedAt\\":\\"2026-10-27T14:32:06.497Z\\"}]}]}"])</script>
+<script>self.__next_f.push([1,"42:[\\"$\\",\\"section\\",null,{\\"children\\":[{\\"slug\\":\\"lord-of-truth\\",\\"chapters\\":[{\\"id\\":\\"c1\\",\\"number\\":2525,\\"title\\":\\"رقم مميز\\",\\"access\\":\\"FREE\\",\\"publishedAt\\":\\"2026-10-27T14:32:06.497Z\\"}]}]}"])</script>
 </body></html>
 `;
 
@@ -39,7 +39,7 @@ const USER_PAGE = `
 <!DOCTYPE html><html lang="ar"><head><title>@az_xx · Nexus Novels</title></head><body>
 <div><h1 class="text-3xl font-bold">az_xx</h1></div><p><bdi>@<!-- -->az_xx</bdi></p>
 <span>انضم في <!-- -->23 نوفمبر 2025</span><span>3<!-- --> تعليق</span>
-<section id="comments"><h2>التعليقات<span>3</span></h2><ul class="space-y-3"><li class="panel p-4"><a class="text-xs text-ink-soft hover:text-foreground" href="/read/لورد-الحقيقة/2546#comments">لورد الحقيقة<!-- --> · الفصل <!-- -->2,546</a><p class="mt-2 line-clamp-3 whitespace-pre-line text-sm leading-7">اول تعليق</p><time dateTime="2026-10-27T14:46:14.335Z" class="mt-2 block text-xs text-faint">27 أكتوبر 2026</time></li><li class="panel p-4"><a class="text-xs text-ink-soft hover:text-foreground" href="/read/لورد-الحقيقة/2545#comments">لورد الحقيقة<!-- --> · الفصل <!-- -->2,545</a><p class="mt-2 line-clamp-3 whitespace-pre-line text-sm leading-7">ثاني تعليق</p><time dateTime="2026-10-26T10:00:00.000Z" class="mt-2 block text-xs text-faint">26 أكتوبر 2026</time></li></ul><a href="/u/az_xx?page=2#comments">2</a></div></section>
+<section id="comments"><h2>التعليقات<span>3</span></h2><ul class="space-y-3"><li class="panel p-4"><a class="text-xs text-ink-soft hover:text-foreground" href="/read/lord-of-truth/2546#comments">لورد الحقيقة<!-- --> · الفصل <!-- -->2,546</a><p class="mt-2 line-clamp-3 whitespace-pre-line text-sm leading-7">اول تعليق</p><time dateTime="2026-10-27T14:46:14.335Z" class="mt-2 block text-xs text-faint">27 أكتوبر 2026</time></li><li class="panel p-4"><a class="text-xs text-ink-soft hover:text-foreground" href="/read/lord-of-truth/2545#comments">لورد الحقيقة<!-- --> · الفصل <!-- -->2,545</a><p class="mt-2 line-clamp-3 whitespace-pre-line text-sm leading-7">ثاني تعليق</p><time dateTime="2026-10-26T10:00:00.000Z" class="mt-2 block text-xs text-faint">26 أكتوبر 2026</time></li></ul><a href="/u/az_xx?page=2#comments">2</a></div></section>
 </body></html>
 `;
 
@@ -47,13 +47,32 @@ const USER_PAGE_2 = `
 <!DOCTYPE html><html lang="ar"><head><title>@az_xx · Nexus Novels</title></head><body>
 <div><h1 class="text-3xl font-bold">az_xx</h1></div>
 <span>انضم في <!-- -->23 نوفمبر 2025</span><span>3<!-- --> تعليق</span>
-<section id="comments"><ul class="space-y-3"><li class="panel p-4"><a href="/read/لورد-الحقيقة/2544#comments">لورد الحقيقة<!-- --> · الفصل <!-- -->2,544</a><p>ثالث تعليق</p><time dateTime="2026-10-25T10:00:00.000Z">25 أكتوبر 2026</time></li></ul></div></section>
+<section id="comments"><ul class="space-y-3"><li class="panel p-4"><a href="/read/lord-of-truth/2544#comments">لورد الحقيقة<!-- --> · الفصل <!-- -->2,544</a><p>ثالث تعليق</p><time dateTime="2026-10-25T10:00:00.000Z">25 أكتوبر 2026</time></li></ul></div></section>
 </body></html>
 `;
 
 const USER_MISSING = `
 <!DOCTYPE html><html lang="ar"><head><title>@ghost · Nexus Novels</title></head><body>
 <main id="main"></main>
+</body></html>
+`;
+
+const CATALOG_PAGE = `
+<html><body>
+<article class="group relative"><a href="/novels/lord-of-truth"><img alt="غلاف رواية لورد الحقيقة" srcSet="/_next/image?url=%2Fmedia%2Fcovers%2Fcover1.webp&amp;w=256 256w" /><h3>لورد الحقيقة</h3><a href="/u/zeus">اسلام النجار</a></a></article>
+<article><a href="/novels/irth-alalm"><img alt="غلاف رواية إرث الألم" src="/media/covers/irth.webp" /><h3>إرث الألم</h3></a></article>
+</body></html>
+`;
+
+const OTHER_NOVEL_PAGE = `
+<!DOCTYPE html><html lang="ar"><head>
+<title>إرث الألم · Arab Novels</title>
+<meta property="og:title" content="إرث الألم" />
+<meta property="og:description" content="ملخص الإرث" />
+<meta property="og:image" content="https://arabnovels.com/media/covers/irth.webp" />
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"Book","name":"إرث الألم","author":{"@type":"Person","name":"حسن (همم)"}}</script>
+</head><body><span>367 قراءة</span><p>الحالة: <!-- -->مستمرة</p>
+<script>self.__next_f.push([1,"42:[{\\"slug\\":\\"irth-alalm\\",\\"chapters\\":[{\\"number\\":1,\\"title\\":\\"تدريب\\",\\"publishedAt\\":\\"2026-11-17T14:33:30.240Z\\"}]}]"])</script>
 </body></html>
 `;
 
@@ -64,11 +83,11 @@ beforeAll(() => {
 describe("site:truthnovel (Nexus live)", () => {
   it("has stable metadata", () => {
     expect(ext.id).toBe("site:truthnovel");
-    expect(ext.name).toBe("سيد الحقيقة");
+    expect(ext.name).toBe("Arab Novels");
     expect(ext.lang).toBe("ar");
-    expect(ext.version).toBe("1.6.1");
+    expect(ext.version).toBe("2.0.0");
     expect(ext.apiVersion).toBe(2);
-    expect(ext.baseUrl).toBe("https://truthnovel.top");
+    expect(ext.baseUrl).toBe("https://arabnovels.com");
   });
 
   it("parses novel info from the Nexus novel page", async () => {
@@ -77,7 +96,7 @@ describe("site:truthnovel (Nexus live)", () => {
     expect(info.title).toBe("لورد الحقيقة");
     expect(info.author).toBe("اسلام النجار");
     expect(info.status).toBe("مستمرة");
-    expect(info.coverUrl).toContain("truthnovel.top/media/covers/");
+    expect(info.coverUrl).toContain("arabnovels.com/media/covers/");
     expect(info.summary).toContain("عظمة زيوس");
     expect(info.readersCount).toBe("367");
   });
@@ -113,7 +132,7 @@ describe("site:truthnovel (Nexus live)", () => {
     expect(res.count).toBe(23);
     expect(res.comments).toHaveLength(2);
     expect(res.comments[0]).toMatchObject({ id: "cm1", parentId: null, author: "az_xx", likes: 2 });
-    expect(res.comments[0].authorAvatar).toBe("https://truthnovel.top/media/avatars/a.webp");
+    expect(res.comments[0].authorAvatar).toBe("https://arabnovels.com/media/avatars/a.webp");
     expect(res.comments[0].authorUsername).toBe("az_xx");
     expect(res.comments[1].authorUsername).toBe("black");
     expect("authorAvatar" in res.comments[1]).toBe(false);
@@ -128,7 +147,7 @@ describe("site:truthnovel (Nexus live)", () => {
     const res = await ext.getComments(otherUrl, ctx);
     expect(res.comments).toHaveLength(1);
     expect(res.comments[0]).toMatchObject({ id: "c1", repliesTotal: 3 });
-    expect(res.comments[0].images).toEqual(["https://truthnovel.top/media/comments/x.webp"]);
+    expect(res.comments[0].images).toEqual(["https://arabnovels.com/media/comments/x.webp"]);
   });
 
   it("answers thread replies from the embedded page without paging", async () => {
@@ -172,7 +191,7 @@ describe("site:truthnovel (Nexus live)", () => {
     expect(res.totalLikes).toBeNull();
     expect(res.comments).toHaveLength(2);
     expect(res.comments[0].body).toBe("اول تعليق");
-    expect(res.comments[0].chapterUrl).toBe("https://truthnovel.top/read/لورد-الحقيقة/2546");
+    expect(res.comments[0].chapterUrl).toBe("https://arabnovels.com/read/lord-of-truth/2546");
     expect(res.comments[0].chapterTitle).toContain("2,546");
     expect(res.comments[0].id).toContain(String(Date.parse("2026-10-27T14:46:14.335Z")));
     expect(res.hasMore).toBe(true);
@@ -200,19 +219,62 @@ describe("site:truthnovel (Nexus live)", () => {
   it("getCommentVotes resolves empty without spending requests", async () => {
     const fresh = loadExtension("site.truthnovel.js");
     let hits = 0;
-    const ctx = mockCtx({ "truthnovel.top": () => { hits += 1; return ok("x"); } });
+    const ctx = mockCtx({ "arabnovels.com": () => { hits += 1; return ok("x"); } });
     const res = await fresh.getCommentVotes(READ_URL, ["cm1"], ctx);
     expect(res).toEqual({ ok: true, counts: {}, images: {} });
     expect(hits).toBe(0);
   });
 
-  it("only returns the novel for a query that actually matches it", async () => {
-    const ctx = mockCtx({ [NOVEL_URL]: ok(NOVEL_PAGE) });
-    expect(await ext.searchNovels("لورد الحقيقة", 1, ctx)).toHaveLength(1);
-    expect(await ext.searchNovels("سيد الحقيقة", 1, ctx)).toHaveLength(1);
-    expect(await ext.searchNovels("", 1, ctx)).toHaveLength(1);
+  it("searches the multi-novel catalog by title and author", async () => {
+    const ctx = mockCtx({ "arabnovels.com/novels": ok(CATALOG_PAGE) });
+    const byTitle = await ext.searchNovels("لورد", 1, ctx);
+    expect(byTitle).toHaveLength(1);
+    expect(byTitle[0]).toMatchObject({ url: NOVEL_URL, title: "لورد الحقيقة", author: "اسلام النجار" });
+    expect(byTitle[0].coverUrl).toBe("https://arabnovels.com/media/covers/cover1.webp");
+    expect(await ext.searchNovels("إرث الألم", 1, ctx)).toHaveLength(1);
+    expect(await ext.searchNovels("", 1, ctx)).toHaveLength(2);
     expect(await ext.searchNovels("roman numerals cookbook", 1, ctx)).toHaveLength(0);
-    expect(await ext.searchNovels("whatever", 2, ctx)).toHaveLength(0);
+    expect(await ext.searchNovels("لورد", 2, ctx)).toHaveLength(0);
+  });
+
+  it("getPopularNovels reads catalog cards and honors the popular sort", async () => {
+    const ctx = mockCtx({ "arabnovels.com/novels": ok(CATALOG_PAGE) });
+    const res = await ext.getPopularNovels(1, "popular", ctx);
+    expect(res).toHaveLength(2);
+    expect(res[1].url).toBe("https://arabnovels.com/novels/irth-alalm");
+  });
+
+  it("getCategories and getCategoryNovels use the site status filters", async () => {
+    const ctx = mockCtx({ "arabnovels.com/novels": ok(CATALOG_PAGE) });
+    expect(await ext.getCategories(ctx)).toEqual([
+      { name: "مستمرة", slug: "ONGOING" },
+      { name: "مكتملة", slug: "COMPLETED" },
+    ]);
+    const done = await ext.getCategoryNovels("COMPLETED", 1, ctx);
+    expect(done[0].status).toBe("مكتملة");
+  });
+
+  it("translates legacy truthnovel URLs and the old Arabic slug to the new canonical URL", async () => {
+    const fresh = loadExtension("site.truthnovel.js");
+    const ctx = mockCtx({ [NOVEL_URL]: ok(NOVEL_PAGE) });
+    const info = await fresh.parseNovelInfo("https://truthnovel.top/novels/لورد-الحقيقة", ctx);
+    expect(info.url).toBe(NOVEL_URL);
+    expect(info.title).toBe("لورد الحقيقة");
+    const chapters = await fresh.parseChapterList("https://truthnovel.top/read/لورد-الحقيقة/2525", ctx);
+    expect(chapters[0].url).toBe(READ_URL);
+  });
+
+  it("parses another novel generically (author from JSON-LD)", async () => {
+    const fresh = loadExtension("site.truthnovel.js");
+    const otherUrl = "https://arabnovels.com/novels/irth-alalm";
+    const ctx = mockCtx({ [otherUrl]: ok(OTHER_NOVEL_PAGE) });
+    const info = await fresh.parseNovelInfo(otherUrl, ctx);
+    expect(info.title).toBe("إرث الألم");
+    expect(info.author).toBe("حسن (همم)");
+    expect(info.url).toBe(otherUrl);
+    const chapters = await fresh.parseChapterList(otherUrl, ctx);
+    expect(chapters).toHaveLength(1);
+    expect(chapters[0].url).toBe("https://arabnovels.com/read/irth-alalm/1");
   });
 
   it("reads compact Arabic thousands in the stats card", async () => {
@@ -255,7 +317,7 @@ describe("site:truthnovel (Nexus live)", () => {
 
   it("declares the login contract the host wires up", () => {
     expect(ext.auth).toMatchObject({ kind: "better-auth" });
-    expect(ext.auth.apiBaseUrl).toBe("https://truthnovel.top");
+    expect(ext.auth.apiBaseUrl).toBe("https://arabnovels.com");
   });
 
   it("parses server action ids from the read page chunks", async () => {

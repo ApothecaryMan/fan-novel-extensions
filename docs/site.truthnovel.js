@@ -1,7 +1,10 @@
 /**
- * Extension: سيد الحقيقة (منصة Nexus الجديدة)
+ * Extension: Arab Novels (سيد الحقيقة سابقًا — منصة Nexus)
  *
- * Live site (https://truthnovel.top) is a Next.js platform ("Nexus Novels").
+ * Live site (https://arabnovels.com, formerly truthnovel.top) is a
+ * multi-novel Next.js platform ("Nexus Novels"). The old domain 301s here
+ * and its Arabic slug maps to lord-of-truth; both are translated so stored
+ * library entries keep working.
  * This extension reads the server-rendered pages:
  *   novel info / chapter list / chapter text / comments are all embedded
  *   in the HTML (meta tags + RSC flight payload), no login needed.
@@ -13,11 +16,11 @@
  */
 
 // @id site:truthnovel
-// @name سيد الحقيقة
+// @name Arab Novels
 // @lang ar
-// @version 1.6.1
+// @version 2.0.0
 // @apiVersion 2
-// @baseUrl https://truthnovel.top
+// @baseUrl https://arabnovels.com
 
 var _htmlCache = {};
 var _CACHE_TTL_MS = 10 * 60 * 1000;
@@ -135,11 +138,11 @@ function _extractArray(html, key) {
 
 registerExtension({
   id: "site:truthnovel",
-  name: "سيد الحقيقة",
+  name: "Arab Novels",
   lang: "ar",
-  version: "1.6.1",
+  version: "2.0.0",
   apiVersion: 2,
-  baseUrl: "https://truthnovel.top",
+  baseUrl: "https://arabnovels.com",
 
   // Login contract for the host (same shape as the kolnovel auth block:
   // the host discovers this after install and wires the login sheet,
@@ -148,36 +151,58 @@ registerExtension({
   // keeps a session cookie the host cookie-jar replays on xFetch.
   auth: {
     kind: "better-auth",
-    apiBaseUrl: "https://truthnovel.top",
+    apiBaseUrl: "https://arabnovels.com",
     loginPath: "/login",
     registerPath: "/register"
   },
 
-  _NOVEL_SLUG: "لورد-الحقيقة",
-  _AUTHOR: "اسلام النجار",
-  _coverFallback: "https://truthnovel.top/media/covers/1eb35d9a-cb8d-4d7f-ae0e-51912e07b049.webp",
+  _DEFAULT_SLUG: "lord-of-truth",
+  _LEGACY_SLUGS: { "لورد-الحقيقة": "lord-of-truth" },
+  _LORD_AUTHOR: "اسلام النجار",
+  _coverFallback: "https://arabnovels.com/media/covers/1eb35d9a-cb8d-4d7f-ae0e-51912e07b049.webp",
 
-  _novelUrl: function () {
-    return this.baseUrl.replace(/\/$/, "") + "/novels/" + this._NOVEL_SLUG;
+  _normalizeSlug: function (raw) {
+    var s = String(raw || "").trim();
+    try { s = decodeURIComponent(s); } catch (e) { /* keep raw slug */ }
+    if (this._LEGACY_SLUGS && this._LEGACY_SLUGS[s]) return this._LEGACY_SLUGS[s];
+    return s;
   },
 
-  // The novel page (~1MB RSC payload) is fetched once per TTL window and then
-  // parsed once: info, chapter list, total views and search all share the
-  // result instead of each re-scanning the same megabyte.
+  _slugFromUrl: function (url) {
+    var m = String(url || "").match(/\/(?:novels|read)\/([^/?#]+)/);
+    return m ? this._normalizeSlug(m[1]) : "";
+  },
+
+  _resolveSlug: function (slugOrUrl) {
+    if (!slugOrUrl) return this._DEFAULT_SLUG;
+    var s = String(slugOrUrl);
+    if (s.indexOf("/") !== -1) {
+      var fromUrl = this._slugFromUrl(s);
+      return fromUrl || this._DEFAULT_SLUG;
+    }
+    return this._normalizeSlug(s) || this._DEFAULT_SLUG;
+  },
+
+  _novelUrl: function (slugOrUrl) {
+    return this.baseUrl.replace(/\/$/, "") + "/novels/" + this._resolveSlug(slugOrUrl);
+  },
+
   _parsedMemo: null,
-  _parsedNovelPage: async function (ctx) {
-    var url = this._novelUrl();
+  _parsedNovelPage: async function (slugOrUrl, ctx) {
+    var url = this._novelUrl(slugOrUrl);
     var res = await _fetchCachedPage(url, ctx);
     if (!res || !res.ok || !res.text) throw new Error("فشل جلب صفحة الرواية");
-    var memo = this._parsedMemo;
-    if (memo && memo.url === url && memo.size === res.text.length) return memo.parsed;
-    var parsed = this._parseNovelPage(res.text);
-    this._parsedMemo = { url: url, size: res.text.length, parsed: parsed };
+    if (!this._parsedMemo) this._parsedMemo = {};
+    var memo = this._parsedMemo[url];
+    if (memo && memo.size === res.text.length) return memo.parsed;
+    var parsed = this._parseNovelPage(res.text, this._resolveSlug(slugOrUrl));
+    this._parsedMemo[url] = { size: res.text.length, parsed: parsed };
     return parsed;
   },
 
-  _readUrl: function (number) {
-    return this.baseUrl.replace(/\/$/, "") + "/read/" + this._NOVEL_SLUG + "/" + number;
+  _readUrl: function (slug, number) {
+    if (number === undefined) { number = slug; slug = this._DEFAULT_SLUG; }
+    return this.baseUrl.replace(/\/$/, "") + "/read/" + this._resolveSlug(slug) + "/" + number;
   },
 
   _absUrl: function (url) {
@@ -257,14 +282,51 @@ registerExtension({
    * Novel page -> metadata + live chapter entries.
    * Chapters come from the RSC payload `"chapters":[{number,title,publishedAt}]`.
    */
-  _parseNovelPage: function (html) {
+  _ldAuthor: function (html) {
+    var src = String(html || "");
+    var m = src.match(/"author"\s*:\s*\{\s*"@type"\s*:\s*"Person"\s*,\s*"name"\s*:\s*"([^"]+)"/) ||
+            src.match(/\\"author\\":\{\\"@type\\":\\"Person\\",\\"name\\":\\"([^"\\]+)\\"/);
+    return m ? this._decodeEntities(m[1]).trim() : "";
+  },
+
+  _ldGenres: function (html) {
+    var self = this;
+    var out = [];
+    var add = function (v) {
+      var val = self._decodeEntities(_unescapeJs(String(v || ""))).trim();
+      if (val && out.indexOf(val) === -1) out.push(val);
+    };
+    var raw = _extractArray(html, "genres");
+    if (raw) {
+      var nm;
+      var reN = /"name"\s*:\s*"((?:[^"\\]|\\.)*)"/g;
+      while ((nm = reN.exec(raw)) !== null) add(nm[1]);
+      if (!out.length) {
+        var sm;
+        var reS = /"([^"]+)"/g;
+        while ((sm = reS.exec(raw)) !== null) add(sm[1]);
+      }
+    }
+    if (!out.length) {
+      var rawOne = _extractArray(html, "genre");
+      if (rawOne) {
+        var gm;
+        var reG = /"([^"]+)"/g;
+        while ((gm = reG.exec(rawOne)) !== null) add(gm[1]);
+      }
+    }
+    return out;
+  },
+
+  _parseNovelPage: function (html, slug) {
     var self = this;
     var title = self._decodeEntities(self._meta(html, "og:title")).trim();
     if (!title) {
       var tm = html.match(/<title>([\s\S]*?)<\/title>/i);
       title = tm ? self._decodeEntities(self._stripTags(tm[1])).split(/[·—|\-]/)[0].trim() : "لورد الحقيقة";
     }
-    var author = this._AUTHOR;
+    var author = this._ldAuthor(html);
+    if (!author && slug === this._DEFAULT_SLUG) author = this._LORD_AUTHOR;
     var cover = self._meta(html, "og:image") || "";
     if (cover && cover.charAt(0) === "/") cover = self._absUrl(cover);
     if (!cover) cover = self._coverFallback;
@@ -318,7 +380,7 @@ registerExtension({
         chapters.push({ number: num, title: chTitle, publishedAt: isNaN(ts) ? 0 : ts });
       }
     }
-    return { title: title, author: author, cover: cover, summary: summary, status: status, readersCount: readersCount, viewsSum: viewsSum, chapters: chapters };
+    return { title: title, author: author, cover: cover, summary: summary, status: status, readersCount: readersCount, viewsSum: viewsSum, chapters: chapters, genres: self._ldGenres(html) };
   },
 
   /** Compact Arabic counters ("1.2 ألف", "367") -> plain digits. */
@@ -337,11 +399,11 @@ registerExtension({
   },
 
   /** Live chapter entry -> ChapterMeta. */
-  _liveChapter: function (entry) {
+  _liveChapter: function (entry, slug) {
     var num = entry.number || 0;
     var clean = String(entry.title || "").trim();
     var ch = {
-      url: this._readUrl(num),
+      url: this._readUrl(slug, num),
       number: num,
       title: "الفصل " + (num || "") + (clean ? " - " + clean : "")
     };
@@ -351,19 +413,22 @@ registerExtension({
 
 
   parseNovelInfo: async function (url, ctx) {
+    var slug = this._resolveSlug(url);
     var parsed = null;
-    try { parsed = await this._parsedNovelPage(ctx); }
+    try { parsed = await this._parsedNovelPage(slug, ctx); }
     catch (e) { parsed = null; }
+    var isDefault = slug === this._DEFAULT_SLUG;
+    var tags = (parsed && parsed.genres && parsed.genres.length) ? parsed.genres : undefined;
     var info = {
       source: this.id,
-      url: this._novelUrl(),
-      title: (parsed && parsed.title) || "لورد الحقيقة",
-      author: this._AUTHOR,
-      coverUrl: (parsed && parsed.cover) || this._coverFallback,
-      summary: (parsed && parsed.summary) || "لورد الحقيقة — رواية عربية على منصة Nexus Novels.",
+      url: this._novelUrl(slug),
+      title: (parsed && parsed.title) || (isDefault ? "لورد الحقيقة" : slug),
+      author: (parsed && parsed.author) || (isDefault ? this._LORD_AUTHOR : "غير معروف"),
+      coverUrl: (parsed && parsed.cover) || (isDefault ? this._coverFallback : undefined),
+      summary: (parsed && parsed.summary) || (isDefault ? "لورد الحقيقة — رواية عربية على منصة Arab Novels." : undefined),
       status: (parsed && parsed.status) || "مستمرة",
-      category: "فانتازيا",
-      tags: ["فانتازيا", "مغامرة", "أكشن"]
+      category: tags ? tags[0] : "روايات",
+      tags: tags
     };
     if (parsed && parsed.readersCount) info.readersCount = parsed.readersCount;
     return info;
@@ -371,7 +436,7 @@ registerExtension({
 
   getTotalViews: async function (novelUrl, ctx) {
     try {
-      var parsed = await this._parsedNovelPage(ctx);
+      var parsed = await this._parsedNovelPage(novelUrl, ctx);
       // Exact sum of the per-chapter viewCounts the page already carries
       // (verified live: it rounds to the displayed "8.5 مليون" stat).
       if (parsed.viewsSum > 0) return { count: parsed.viewsSum };
@@ -382,9 +447,10 @@ registerExtension({
   },
 
   parseChapterList: async function (novelUrl, ctx) {
+    var slug = this._resolveSlug(novelUrl);
     var out = [];
-    var parsed = await this._parsedNovelPage(ctx);
-    for (var i = 0; i < parsed.chapters.length; i++) out.push(this._liveChapter(parsed.chapters[i]));
+    var parsed = await this._parsedNovelPage(slug, ctx);
+    for (var i = 0; i < parsed.chapters.length; i++) out.push(this._liveChapter(parsed.chapters[i], slug));
     out.sort(function (x, y) { return (x.number || 0) - (y.number || 0); });
     return out;
   },
@@ -732,7 +798,7 @@ registerExtension({
   _nxSiteUserId: function (input) {
     var id = input && (input.siteUserId || input.authUserId);
     id = id ? String(id).trim() : "";
-    if (!id) throw new Error("truthnovel-auth-required: سجّل الدخول على truthnovel.top للمشاركة");
+    if (!id) throw new Error("truthnovel-auth-required: سجّل الدخول على arabnovels.com للمشاركة");
     return id;
   },
 
@@ -846,46 +912,100 @@ registerExtension({
     return { ok: true, counts: {}, images: {} };
   },
 
-  _onlyNovel: function (parsed) {
-    return [{
-      source: this.id,
-      url: this._novelUrl(),
-      title: (parsed && parsed.title) || "لورد الحقيقة",
-      author: this._AUTHOR,
-      coverUrl: (parsed && parsed.cover) || this._coverFallback,
-      category: "فانتازيا",
-      status: (parsed && parsed.status) || "مستمرة"
-    }];
+  _parseCatalogCards: function (html) {
+    var self = this;
+    var clean = String(html || "").replace(/<!--[\s\S]*?-->/g, "");
+    var cards = [];
+    var seen = {};
+    var artRe = /<article[^>]*>([\s\S]*?)<\/article>/gi;
+    var am;
+    while ((am = artRe.exec(clean)) !== null) {
+      var block = am[1];
+      var hrefM = block.match(/href="\/novels\/([^"/]+)"/);
+      if (!hrefM) continue;
+      var slug = self._normalizeSlug(hrefM[1]);
+      if (!slug || seen[slug]) continue;
+      seen[slug] = true;
+      var title = "";
+      var altM = block.match(/<img[^>]+alt="([^"]*)"/i);
+      if (altM) title = self._decodeEntities(altM[1]).replace(/^غلاف رواية\s*/, "").trim();
+      if (!title) {
+        var hM = block.match(/<h3[^>]*>([\s\S]*?)<\/h3>/i) || block.match(/<h2[^>]*>([\s\S]*?)<\/h2>/i);
+        if (hM) title = self._decodeEntities(self._stripTags(hM[1])).trim();
+      }
+      if (!title) title = slug;
+      var coverUrl;
+      var srcM = block.match(/<img[^>]+srcSet="([^"]+)"/i) || block.match(/<img[^>]+src="([^"]+)"/i);
+      if (srcM) {
+        var first = srcM[1].split(/\s+/)[0].replace(/&amp;/g, "&");
+        var urlParam = first.match(/[?&]url=([^&]+)/);
+        if (urlParam) {
+          try { first = decodeURIComponent(urlParam[1]); } catch (e) { /* keep raw */ }
+        }
+        coverUrl = first.indexOf("http") === 0 ? first : self._absUrl(first);
+      }
+      var author = "غير معروف";
+      var auM = block.match(/href="\/u\/[^"]+"[^>]*>([^<]+)<\/a>/);
+      if (auM) author = self._decodeEntities(self._stripTags(auM[1])).trim() || author;
+      cards.push({
+        source: self.id,
+        url: self._novelUrl(slug),
+        title: title,
+        author: author,
+        coverUrl: coverUrl,
+        category: "روايات",
+        status: "مستمرة"
+      });
+    }
+    return cards;
   },
 
-  _novelMatches: function (query) {
-    var q = (query || "").trim().toLowerCase();
-    if (!q) return true;
-    return ["سيد", "لورد", "حقيق", "truth", "اسلام", "نجار", "فانتازيا"].some(function (t) {
-      return q.indexOf(t) !== -1;
-    });
+  _fetchCatalog: async function (qs, ctx) {
+    var url = this._absUrl("/novels" + (qs || ""));
+    var res;
+    try {
+      res = await _fetchCachedPage(url, ctx);
+    } catch (e) {
+      return [];
+    }
+    if (!res || !res.ok || !res.text) return [];
+    return this._parseCatalogCards(res.text);
   },
 
   searchNovels: async function (query, page, ctx) {
     if (page && page > 1) return [];
-    if (!this._novelMatches(query)) return [];
-    var parsed = null;
-    try { parsed = await this._parsedNovelPage(ctx); }
-    catch (e) { parsed = null; }
-    return this._onlyNovel(parsed);
+    var cards = await this._fetchCatalog("", ctx);
+    var q = String(query || "").trim().toLowerCase();
+    if (!q) return cards;
+    return cards.filter(function (c) {
+      var hay = (c.title + " " + c.author + " " + c.url).toLowerCase();
+      return hay.indexOf(q) !== -1;
+    });
   },
 
-  getPopularNovels: async function (page, ctx) {
-    return this.searchNovels("", page, ctx);
+  getPopularNovels: async function (page, sort, ctx) {
+    if (sort && typeof sort.xFetch === "function") { ctx = sort; sort = ""; }
+    if (page && page > 1) return [];
+    return this._fetchCatalog(sort === "popular" ? "?sort=popular" : "", ctx);
+  },
+
+  getSortOptions: async function () {
+    return [{ name: "الأكثر شعبية", slug: "popular" }];
   },
 
   getCategories: async function () {
-    return [{ name: "فانتازيا", slug: "fantasy" }];
+    return [
+      { name: "مستمرة", slug: "ONGOING" },
+      { name: "مكتملة", slug: "COMPLETED" }
+    ];
   },
 
-  getCategoryNovels: async function (categorySlug, page, ctx) {
-    var slug = (categorySlug || "").trim().toLowerCase();
-    if (slug !== "fantasy") return [];
-    return this.searchNovels("", page, ctx);
+  getCategoryNovels: async function (categorySlug, page, sort, ctx) {
+    if (sort && typeof sort.xFetch === "function") { ctx = sort; sort = ""; }
+    if (page && page > 1) return [];
+    var status = String(categorySlug || "").trim().toUpperCase() === "COMPLETED" ? "COMPLETED" : "ONGOING";
+    var cards = await this._fetchCatalog("?status=" + status, ctx);
+    for (var i = 0; i < cards.length; i++) cards[i].status = status === "COMPLETED" ? "مكتملة" : "مستمرة";
+    return cards;
   }
 });

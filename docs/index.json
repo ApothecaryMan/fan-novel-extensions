@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1796807424177,
+  "generatedAt": 1796808577622,
   "extensions": [
     {
       "id": "site:cenele",
@@ -86,14 +86,14 @@
     },
     {
       "id": "site:truthnovel",
-      "name": "سيد الحقيقة",
+      "name": "Arab Novels",
       "lang": "ar",
-      "version": "1.6.1",
+      "version": "2.0.0",
       "apiVersion": 2,
-      "size": 37820,
-      "sha256": "d855c8e391623411e89b81d21e9a87815336df89894f2e11ac2c3d7d5a1b5ce5",
+      "size": 42587,
+      "sha256": "1ff15e2f5e489a7deb4a749e8a29c11a10b38b393a6ad17bcb19a1db850bca47",
       "url": "site.truthnovel.js",
-      "baseUrl": "https://truthnovel.top"
+      "baseUrl": "https://arabnovels.com"
     },
     {
       "id": "site:wikisource",
@@ -120,5 +120,5 @@
       "icon": "icons/wuxiaworld.png"
     }
   ],
-  "signature": "rULJ6C7Gl8g_sOkRBX7cO9z62E3K3FxPiwivC90bZPhep0310kGGmBCKsYm3wbsR74Xmj9qMIzkgTN0jkkjcCA"
+  "signature": "NIuEcNh36ztzVLMwpVVfHYPwBmRLvfVHrI0LLmFujN7HI-kPaM2rQraz3o1yBXLgpD_T-jKnIkowrmOzG0sHDg"
 }

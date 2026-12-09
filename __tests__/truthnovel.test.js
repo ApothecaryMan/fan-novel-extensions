@@ -85,7 +85,7 @@ describe("site:truthnovel (Nexus live)", () => {
     expect(ext.id).toBe("site:truthnovel");
     expect(ext.name).toBe("Arab Novels");
     expect(ext.lang).toBe("ar");
-    expect(ext.version).toBe("2.0.0");
+    expect(ext.version).toBe("2.0.1");
     expect(ext.apiVersion).toBe(2);
     expect(ext.baseUrl).toBe("https://arabnovels.com");
   });

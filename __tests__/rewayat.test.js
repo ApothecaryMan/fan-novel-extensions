@@ -50,6 +50,12 @@ const NOVELS_PAGE = JSON.stringify({
   ],
 });
 
+const ALL_CHAPTERS = JSON.stringify([
+  { number: 1, title: "تدريب؟" },
+  { number: 2, title: "# الفصل 2: الاختبار" },
+  { number: 72, title: "خبر عاجل" },
+]);
+
 const CHAPTERS_P1 = JSON.stringify({
   count: 3,
   next: "https://api.rewayat.club/api/chapters/legacy-of-pain/?ordering=number&page=2",
@@ -236,6 +242,7 @@ function pagedCtx(totalRows, pageRows, delayMs) {
   }));
   state.log = () => {};
   state.xFetch = async (url) => {
+    if (String(url).includes("/all/")) return { ok: false, status: 404, text: "" };
     state.requests.push(url);
     state.inflight++;
     state.maxInflight = Math.max(state.maxInflight, state.inflight);
@@ -271,6 +278,7 @@ function apiCtx(extra = {}) {
       }
       if (url.includes("/api/chapters/weekly/list/")) return ok(WEEKLY_PAGE);
       if (url.includes("/api/home/novels/")) return ok(HOME_NOVELS);
+      if (url.includes("/api/chapters/legacy-of-pain/all/")) return ok(ALL_CHAPTERS);
       if (url.includes("/api/chapters/legacy-of-pain/1/")) return ok(CHAPTER_DETAIL);
       if (url.includes("/api/chapters/legacy-of-pain/")) {
         return ok(url.includes("page=2") ? CHAPTERS_P2 : CHAPTERS_P1);
@@ -296,7 +304,7 @@ describe("site:rewayat extension", () => {
     expect(ext.id).toBe("site:rewayat");
     expect(ext.name).toBe("نادي الروايات");
     expect(ext.lang).toBe("ar");
-    expect(ext.version).toBe("1.0.2");
+    expect(ext.version).toBe("1.0.3");
     expect(ext.apiVersion).toBe(2);
     expect(ext.baseUrl).toBe("https://rewayat.club");
   });
@@ -314,19 +322,30 @@ describe("site:rewayat extension", () => {
     expect(info.tags).toEqual(["أكشن", "مغامرة"]);
     expect(info.category).toBe("أكشن");
     expect(info.totalChapters).toBe(3);
-    const countReq = ctx.seen.find((s) => s.url.includes("/api/chapters/"));
-    expect(countReq.url).toContain("page_size=1");
+    expect(ctx.seen.some((s) => s.url.includes("/api/chapters/legacy-of-pain/all/"))).toBe(true);
   });
 
-  it("parseChapterList follows pagination and cleans titles", async () => {
+  it("parseChapterList uses the light all endpoint and cleans titles", async () => {
+    const fresh = loadExtension("site.rewayat.js");
     const ctx = apiCtx();
-    const chapters = await ext.parseChapterList(NOVEL_URL, ctx);
+    const chapters = await fresh.parseChapterList(NOVEL_URL, ctx);
     expect(chapters.map((c) => c.number)).toEqual([1, 2, 72]);
     expect(chapters[0].url).toBe(CHAPTER_URL);
     expect(chapters[0].title).toBe("تدريب؟");
     expect(chapters[1].title).not.toContain("#");
-    expect(chapters[0].uploadedAt).toBe(Date.parse("2025-05-21T18:24:30.083721+02:00"));
-    expect(ctx.seen[0].url).toContain("page_size=250");
+    expect(chapters[0].uploadedAt).toBeUndefined();
+    expect(ctx.seen[0].url).toContain("/api/chapters/legacy-of-pain/all/");
+  });
+
+  it("parseNovelInfo prefetch is shared with parseChapterList", async () => {
+    const fresh = loadExtension("site.rewayat.js");
+    const ctx = apiCtx();
+    await fresh.parseNovelInfo(NOVEL_URL, ctx);
+    const allRequests = () => ctx.seen.filter((s) => s.url.includes("/all/")).length;
+    expect(allRequests()).toBe(1);
+    const chapters = await fresh.parseChapterList(NOVEL_URL, ctx);
+    expect(chapters).toHaveLength(3);
+    expect(allRequests()).toBe(1);
   });
 
   it("parseChapterList fetches remaining pages in parallel", async () => {

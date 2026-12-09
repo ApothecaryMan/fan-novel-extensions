@@ -1,7 +1,7 @@
 // @id site:rewayat
 // @name نادي الروايات
 // @lang ar
-// @version 1.0.2
+// @version 1.0.3
 // @apiVersion 2
 // @baseUrl https://rewayat.club
 
@@ -9,7 +9,7 @@ registerExtension({
   id: 'site:rewayat',
   name: 'نادي الروايات',
   lang: 'ar',
-  version: '1.0.2',
+  version: '1.0.3',
   apiVersion: 2,
   baseUrl: 'https://rewayat.club',
 
@@ -172,27 +172,43 @@ registerExtension({
   parseNovelInfo: async function (url, ctx) {
     var slug = this._slugFromUrl(url);
     if (!slug) throw new Error('رابط الرواية غير صالح');
+    var listPromise = this._getChapterList(slug, ctx);
     var detail = await this._fetchJson(this._API + '/api/novels/' + encodeURIComponent(slug) + '/', ctx, 'فشل جلب بيانات الرواية');
     var info = this._summary(detail);
     info.url = this._novelUrl(slug);
     info.summary = detail.about || undefined;
     var totalChapters;
     try {
-      var page1 = await this._fetchJson(
-        this._API + '/api/chapters/' + encodeURIComponent(slug) + '/?ordering=number&page=1&page_size=1', ctx, 'فشل جلب الفصول');
-      if (typeof page1.count === 'number') totalChapters = page1.count;
-    } catch (e) { /* count is a nice-to-have */ }
+      totalChapters = (await listPromise).length;
+    } catch (e) {
+      try {
+        var page1 = await this._fetchJson(
+          this._API + '/api/chapters/' + encodeURIComponent(slug) + '/?ordering=number&page=1&page_size=1', ctx, 'فشل جلب الفصول');
+        if (typeof page1.count === 'number') totalChapters = page1.count;
+      } catch (e2) { /* count is a nice-to-have */ }
+    }
     if (totalChapters !== undefined) info.totalChapters = totalChapters;
     return info;
   },
 
-  parseChapterList: async function (novelUrl, ctx) {
-    var slug = this._slugFromUrl(novelUrl);
-    if (!slug) throw new Error('رابط الرواية غير صالح');
-    var cache = this._chapterCache;
-    var hit = cache.map[slug];
-    if (hit && (Date.now() - hit.t) < cache.ttl) return hit.chapters.slice();
+  _fetchAllRows: async function (slug, ctx) {
+    var res;
+    try {
+      res = await ctx.xFetch(this._API + '/api/chapters/' + encodeURIComponent(slug) + '/all/');
+    } catch (e) {
+      return null;
+    }
+    if (!res || !res.ok) return null;
+    var data;
+    try {
+      data = JSON.parse(res.text || 'null');
+    } catch (e) {
+      return null;
+    }
+    return Array.isArray(data) ? data : null;
+  },
 
+  _fetchPagedRows: async function (slug, ctx) {
     var self = this;
     var fetchPage = function (page) {
       return self._fetchJson(
@@ -219,7 +235,10 @@ registerExtension({
         next = data.next;
       }
     }
+    return rows;
+  },
 
+  _rowsToChapters: function (slug, rows) {
     var chapters = [];
     for (var i = 0; i < rows.length; i++) {
       var num = parseInt(rows[i].number, 10);
@@ -233,10 +252,42 @@ registerExtension({
       });
     }
     chapters.sort(function (a, b) { return a.number - b.number; });
-    cache.map[slug] = { t: Date.now(), chapters: chapters };
+    return chapters;
+  },
+
+  _getChapterList: function (slug, ctx) {
+    var cache = this._chapterCache;
+    var hit = cache.map[slug];
+    if (hit && (Date.now() - hit.t) < cache.ttl) {
+      if (hit.chapters) return Promise.resolve(hit.chapters);
+      if (hit.promise) return hit.promise;
+    }
+    var self = this;
+    var promise = (async function () {
+      var rows = await self._fetchAllRows(slug, ctx);
+      if (!rows) rows = await self._fetchPagedRows(slug, ctx);
+      var chapters = self._rowsToChapters(slug, rows);
+      var entry = cache.map[slug];
+      if (entry && entry.promise === promise) {
+        entry.chapters = chapters;
+        entry.t = Date.now();
+      }
+      return chapters;
+    })();
+    cache.map[slug] = { t: Date.now(), promise: promise, chapters: null };
     var keys = Object.keys(cache.map);
     if (keys.length > cache.cap) delete cache.map[keys[0]];
-    return chapters;
+    promise.catch(function () {
+      if (cache.map[slug] && cache.map[slug].promise === promise) delete cache.map[slug];
+    });
+    return promise;
+  },
+
+  parseChapterList: async function (novelUrl, ctx) {
+    var slug = this._slugFromUrl(novelUrl);
+    if (!slug) throw new Error('رابط الرواية غير صالح');
+    var chapters = await this._getChapterList(slug, ctx);
+    return chapters.slice();
   },
 
   fetchLatestChapters: async function (novelUrl, knownCount, ctx) {

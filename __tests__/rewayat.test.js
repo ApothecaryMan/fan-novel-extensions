@@ -305,7 +305,7 @@ describe("site:rewayat extension", () => {
     expect(ext.id).toBe("site:rewayat");
     expect(ext.name).toBe("نادي الروايات");
     expect(ext.lang).toBe("ar");
-    expect(ext.version).toBe("1.0.6");
+    expect(ext.version).toBe("1.0.7");
     expect(ext.apiVersion).toBe(2);
     expect(ext.baseUrl).toBe("https://rewayat.club");
   });
@@ -350,6 +350,9 @@ describe("site:rewayat extension", () => {
       { number: 4, title: "" },
       { number: 5, title: "#5 - بداية" },
       { number: 6, title: "بداية جديدة" },
+      { number: 7, title: "الفصل السابع - البرج" },
+      { number: 8, title: "الفصل الثامن" },
+      { number: 11, title: "الفصل الحادي عشر: الصعود" },
       { number: "12.5", title: "فصل جانبي" },
     ];
     const ctx = {
@@ -372,10 +375,13 @@ describe("site:rewayat extension", () => {
       "الفصل 4",
       "الفصل 5 - بداية",
       "الفصل 6 - بداية جديدة",
+      "الفصل 7 - البرج",
+      "الفصل 8",
+      "الفصل 11 - الصعود",
       "الفصل 12.5 - فصل جانبي",
     ]);
-    expect(chapters[6].number).toBe(12.5);
-    expect(chapters[6].url).toBe("https://rewayat.club/novel/names-novel/12.5");
+    expect(chapters[9].number).toBe(12.5);
+    expect(chapters[9].url).toBe("https://rewayat.club/novel/names-novel/12.5");
   });
 
   it("parseChapterContent accepts decimal chapter numbers in the URL", async () => {

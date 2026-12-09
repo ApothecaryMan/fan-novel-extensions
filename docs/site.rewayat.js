@@ -1,7 +1,7 @@
 // @id site:rewayat
 // @name نادي الروايات
 // @lang ar
-// @version 1.0.6
+// @version 1.0.7
 // @apiVersion 2
 // @baseUrl https://rewayat.club
 
@@ -9,7 +9,7 @@ registerExtension({
   id: 'site:rewayat',
   name: 'نادي الروايات',
   lang: 'ar',
-  version: '1.0.6',
+  version: '1.0.7',
   apiVersion: 2,
   baseUrl: 'https://rewayat.club',
 
@@ -247,7 +247,7 @@ registerExtension({
     var numStr = String(number);
     var t = this._toLatinDigits(raw).trim();
     t = t.replace(/^#+\s*/, '');
-    var prefixRe = /^(?:chapter|chap\.?|ch\.?|الفصل(?:\s+رقم)?|فصل)\s*[-:]?\s*\d+(?:\.\d+)?\s*(?:[-–—:.]\s*)?/i;
+    var prefixRe = /^(?:chapter|chap\.?|ch\.?|الفصل(?:\s+رقم)?|فصل)\s*[-:]?\s*(?:\d+(?:\.\d+)?|الحادي(?:ة)?\s+عشر|الثاني(?:ة)?\s+عشر|الثالث(?:ة)?\s+عشر|الرابع(?:ة)?\s+عشر|الخامس(?:ة)?\s+عشر|الحادي(?:ة)?|ال(?:أول(?:ى)?|ثاني(?:ة)?|ثالث(?:ة)?|رابع(?:ة)?|خامس(?:ة)?|سادس(?:ة)?|سابع(?:ة)?|ثامن(?:ة)?|تاسع(?:ة)?|عاشر(?:ة)?|أخير(?:ة)?))\s*(?:[-–—:.]\s*)?/i;
     var guard = 0;
     while (prefixRe.test(t) && guard++ < 2) t = t.replace(prefixRe, '').trim();
     t = t.replace(/^#+\s*/, '').replace(/^\d+(?:\.\d+)?\s*(?:[-–—:.]\s*)/, '').trim();

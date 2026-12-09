@@ -305,7 +305,7 @@ describe("site:rewayat extension", () => {
     expect(ext.id).toBe("site:rewayat");
     expect(ext.name).toBe("نادي الروايات");
     expect(ext.lang).toBe("ar");
-    expect(ext.version).toBe("1.0.5");
+    expect(ext.version).toBe("1.0.6");
     expect(ext.apiVersion).toBe(2);
     expect(ext.baseUrl).toBe("https://rewayat.club");
   });
@@ -332,13 +332,64 @@ describe("site:rewayat extension", () => {
     const chapters = await fresh.parseChapterList(NOVEL_URL, ctx);
     expect(chapters.map((c) => c.number)).toEqual([1, 2, 72]);
     expect(chapters[0].url).toBe(CHAPTER_URL);
-    expect(chapters[0].title).toBe("تدريب؟");
-    expect(chapters[1].title).not.toContain("#");
+    expect(chapters[0].title).toBe("الفصل 1 - تدريب؟");
+    expect(chapters[1].title).toBe("الفصل 2 - الاختبار");
     expect(ctx.seen[0].url).toContain("/api/chapters/legacy-of-pain/all/");
     await new Promise((r) => setTimeout(r, 0));
     await new Promise((r) => setTimeout(r, 0));
     const again = await fresh.parseChapterList(NOVEL_URL, ctx);
     expect(again[0].uploadedAt).toBe(Date.parse("2025-05-21T18:24:30.083721+02:00"));
+  });
+
+  it("normalizes chapter titles across naming styles", async () => {
+    const fresh = loadExtension("site.rewayat.js");
+    const rows = [
+      { number: 1, title: "1" },
+      { number: 2, title: "الفصل 2" },
+      { number: 3, title: "Chapter 3: النهاية" },
+      { number: 4, title: "" },
+      { number: 5, title: "#5 - بداية" },
+      { number: 6, title: "بداية جديدة" },
+      { number: "12.5", title: "فصل جانبي" },
+    ];
+    const ctx = {
+      log: () => {},
+      xFetch: async (url) => {
+        if (String(url).includes("/all/")) return ok(JSON.stringify(rows));
+        return ok(JSON.stringify({
+          count: rows.length,
+          next: null,
+          previous: null,
+          results: rows.map((r) => ({ ...r, date: "2025-01-01T00:00:00.000000+02:00" })),
+        }));
+      },
+    };
+    const chapters = await fresh.parseChapterList("https://rewayat.club/novel/names-novel", ctx);
+    expect(chapters.map((c) => c.title)).toEqual([
+      "الفصل 1",
+      "الفصل 2",
+      "الفصل 3 - النهاية",
+      "الفصل 4",
+      "الفصل 5 - بداية",
+      "الفصل 6 - بداية جديدة",
+      "الفصل 12.5 - فصل جانبي",
+    ]);
+    expect(chapters[6].number).toBe(12.5);
+    expect(chapters[6].url).toBe("https://rewayat.club/novel/names-novel/12.5");
+  });
+
+  it("parseChapterContent accepts decimal chapter numbers in the URL", async () => {
+    const ctx = {
+      log: () => {},
+      xFetch: async (url) => {
+        if (String(url).includes("/api/chapters/decimal-novel/12.5/")) {
+          return ok(JSON.stringify({ content: [["<p>\n", "نص الفصل العشري.\n"]] }));
+        }
+        return { ok: false, status: 404, text: "" };
+      },
+    };
+    const text = await ext.parseChapterContent("https://rewayat.club/novel/decimal-novel/12.5", ctx);
+    expect(text).toBe("نص الفصل العشري.");
   });
 
   it("separate dates fetch merges publish dates on the next call without blocking the first", async () => {

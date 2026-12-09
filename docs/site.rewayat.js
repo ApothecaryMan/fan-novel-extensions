@@ -1,7 +1,7 @@
 // @id site:rewayat
 // @name نادي الروايات
 // @lang ar
-// @version 1.0.5
+// @version 1.0.6
 // @apiVersion 2
 // @baseUrl https://rewayat.club
 
@@ -9,7 +9,7 @@ registerExtension({
   id: 'site:rewayat',
   name: 'نادي الروايات',
   lang: 'ar',
-  version: '1.0.5',
+  version: '1.0.6',
   apiVersion: 2,
   baseUrl: 'https://rewayat.club',
 
@@ -32,8 +32,8 @@ registerExtension({
   },
 
   _chapterFromUrl: function (url) {
-    var m = String(url || '').match(/\/novel\/([^/?#]+)\/(\d+)/);
-    return m ? { slug: m[1], number: parseInt(m[2], 10) } : null;
+    var m = String(url || '').match(/\/novel\/([^/?#]+)\/(\d+(?:\.\d+)?)/);
+    return m ? { slug: m[1], number: parseFloat(m[2]) } : null;
   },
 
   _novelUrl: function (slug) {
@@ -237,16 +237,35 @@ registerExtension({
     return rows;
   },
 
+  _toLatinDigits: function (str) {
+    return String(str || '')
+      .replace(/[\u0660-\u0669]/g, function (d) { return String(d.charCodeAt(0) - 0x660); })
+      .replace(/[\u06F0-\u06F9]/g, function (d) { return String(d.charCodeAt(0) - 0x6F0); });
+  },
+
+  _finalChapterTitle: function (raw, number) {
+    var numStr = String(number);
+    var t = this._toLatinDigits(raw).trim();
+    t = t.replace(/^#+\s*/, '');
+    var prefixRe = /^(?:chapter|chap\.?|ch\.?|الفصل(?:\s+رقم)?|فصل)\s*[-:]?\s*\d+(?:\.\d+)?\s*(?:[-–—:.]\s*)?/i;
+    var guard = 0;
+    while (prefixRe.test(t) && guard++ < 2) t = t.replace(prefixRe, '').trim();
+    t = t.replace(/^#+\s*/, '').replace(/^\d+(?:\.\d+)?\s*(?:[-–—:.]\s*)/, '').trim();
+    t = t.replace(/^[-–—:.،\s]+/, '').trim();
+    if (!t || /^\d+(?:\.\d+)?$/.test(t)) return 'الفصل ' + numStr;
+    return 'الفصل ' + numStr + ' - ' + t;
+  },
+
   _rowsToChapters: function (slug, rows) {
     var chapters = [];
     for (var i = 0; i < rows.length; i++) {
-      var num = parseInt(rows[i].number, 10);
+      var num = parseFloat(rows[i].number);
       if (isNaN(num)) continue;
       var ts = rows[i].date ? Date.parse(rows[i].date) : NaN;
       chapters.push({
-        url: this._chapterUrl(slug, num),
+        url: this._chapterUrl(slug, String(rows[i].number).trim() || String(num)),
         number: num,
-        title: String(rows[i].title || '').replace(/^#\s*/, '').trim(),
+        title: this._finalChapterTitle(rows[i].title, num),
         uploadedAt: isNaN(ts) ? undefined : ts
       });
     }

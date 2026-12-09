@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1793986585478,
+  "generatedAt": 1796804646841,
   "extensions": [
     {
       "id": "site:cenele",
@@ -62,6 +62,18 @@
       "icon": "icons/novelfull.png"
     },
     {
+      "id": "site:rewayat",
+      "name": "نادي الروايات",
+      "lang": "ar",
+      "version": "1.0.0",
+      "apiVersion": 2,
+      "size": 19522,
+      "sha256": "a0cddbc491c49d4e37013f16fc861b1cda8fed1db7d3b87351a308b5c9b66112",
+      "url": "site.rewayat.js",
+      "baseUrl": "https://rewayat.club",
+      "icon": "icons/rewayat.png"
+    },
+    {
       "id": "site:shamela",
       "name": "المكتبة الشاملة",
       "lang": "ar",
@@ -108,5 +120,5 @@
       "icon": "icons/wuxiaworld.png"
     }
   ],
-  "signature": "EtBNUXXv7VgWek2i2O-DE4F8UrH_gzY-Du10k0b4wsI0qxlA-QbNL50jeaQExfEc9ljQlFyUv6b76oVjy1UJAg"
+  "signature": "vS708d1p5XTmVeP-k_upiMqtjTNQwyFRl97JqIJHe5TUuB24u7liGpfqVwbcTGZVYN6-6M5yBox6idFPpwRUDA"
 }

@@ -1,0 +1,359 @@
+import { describe, it, expect, beforeAll } from "vitest";
+import { loadExtension, ok } from "./helpers.js";
+
+let ext;
+
+const NOVEL_DETAIL = JSON.stringify({
+  arabic: "إرث الألم",
+  english: "Legacy of Pain",
+  about: "طفل صغير يجد نفسه في تدريب جحيمي.",
+  poster_url: "https://media.rewayat.club/novel/legacy-of-pain/5ae4.cover.jpg",
+  slug: "legacy-of-pain",
+  original: false,
+  genre: [
+    { id: 2, arabic: "أكشن", english: "Action" },
+    { id: 6, arabic: "مغامرة", english: "Adventure" },
+  ],
+  profiles: [],
+  contributors: [{ username: "14 Rf", id: 42 }],
+  get_novel_status: "متوقفة",
+  latest_chapter_date: "2026-10-22T15:57:58.124284+02:00",
+});
+
+const NOVELS_PAGE = JSON.stringify({
+  count: 2,
+  next: null,
+  previous: null,
+  results: [
+    {
+      arabic: "إرث الألم",
+      english: "Legacy of Pain",
+      about: "...",
+      poster_url: "https://media.rewayat.club/novel/legacy-of-pain/5ae4.cover.jpg",
+      slug: "legacy-of-pain",
+      original: false,
+      complete: false,
+      num_chapters: 71,
+      genre: [{ id: 2, arabic: "أكشن", english: "Action" }],
+    },
+    {
+      arabic: "أسطورة السياف",
+      english: "Legend Of Swordsman",
+      about: "...",
+      poster_url: "https://media.rewayat.club/novel/legend-of-swordsman/c.jpg",
+      slug: "legend-of-swordsman",
+      original: false,
+      complete: true,
+      num_chapters: 900,
+      genre: [{ id: 5, arabic: "مهارات القتال", english: "Martial Arts" }],
+    },
+  ],
+});
+
+const CHAPTERS_P1 = JSON.stringify({
+  count: 3,
+  next: "https://api.rewayat.club/api/chapters/legacy-of-pain/?ordering=number&page=2",
+  previous: null,
+  results: [
+    { number: 1, title: "تدريب؟", date: "2025-05-21T18:24:30.083721+02:00", uploader: { username: "14 Rf" } },
+    { number: 2, title: "# الفصل 2: الاختبار", date: "2025-05-22T18:24:30.083721+02:00", uploader: { username: "14 Rf" } },
+  ],
+});
+
+const CHAPTERS_P2 = JSON.stringify({
+  count: 3,
+  next: null,
+  previous: "https://api.rewayat.club/api/chapters/legacy-of-pain/?ordering=number&page=1",
+  results: [
+    { number: 72, title: "خبر عاجل", date: "2026-10-22T15:57:58.124284+02:00", uploader: { username: "14 Rf" } },
+  ],
+});
+
+const CHAPTER_DETAIL = JSON.stringify({
+  id: 292825,
+  number: 1,
+  title: "تدريب؟",
+  date: "2025-05-21T18:24:30.083721+02:00",
+  uploader: { username: "14 Rf", id: 42 },
+  content: [
+    ["<p>\n", "\n<p>\n في إحدى الغابات &amp; السلام.\n", "<p>\n كان صباحًا جميلًا.\n"],
+    ["<p>\n", "فقرة أخيرة هنا.\n"],
+  ],
+  word_count: 10,
+});
+
+const COMMENT_NODE_2 = {
+  id: "c2",
+  seen: false,
+  author: { id: "u2", username: "Sheikh", avatar: null, createdAt: "2025-06-30T10:26:31.000Z" },
+  deleted: false,
+  parent: null,
+  body: "<div>واخيرا عادت التعليقات</div>",
+  createdAt: "2025-06-30T10:28:56.000Z",
+  status: "NONE",
+  tags: [],
+  actionCounts: { reaction: { total: 0 } },
+  viewerActionPresence: null,
+  canReply: true,
+  replies: { edges: [], pageInfo: { endCursor: null, hasNextPage: false } },
+};
+
+const COMMENT_NODE_1 = {
+  id: "c1",
+  seen: false,
+  author: {
+    id: "u1",
+    username: "Laughing",
+    avatar: "https://lh3.googleusercontent.com/a/abc=s96-c",
+    createdAt: "2025-07-13T12:06:36.000Z",
+  },
+  deleted: false,
+  parent: null,
+  body: "<p>أول تعليق</p>",
+  createdAt: "2025-07-13T12:12:24.000Z",
+  status: "NONE",
+  tags: [],
+  actionCounts: { reaction: { total: 3 } },
+  viewerActionPresence: null,
+  canReply: true,
+  allChildComments: {
+    edges: [
+      {
+        node: {
+          id: "c1r2",
+          author: { id: "u4", username: "Deep", avatar: null, createdAt: "2025-07-13T12:25:00.000Z" },
+          deleted: false,
+          parent: null,
+          ancestorIDs: ["c1", "c1r1"],
+          body: "<p>رد عميق من allChildComments</p>",
+          createdAt: "2025-07-13T12:25:00.000Z",
+          status: "NONE",
+          tags: [],
+          actionCounts: { reaction: { total: 0 } },
+          viewerActionPresence: null,
+          canReply: true,
+          replies: { edges: [], pageInfo: { endCursor: null, hasNextPage: false } },
+        },
+      },
+    ],
+  },
+  replies: {
+    edges: [
+      {
+        node: {
+          id: "c1r1",
+          author: { id: "u3", username: "Reader", avatar: "https://example.com/r.jpg", createdAt: "2025-07-13T12:20:00.000Z" },
+          deleted: false,
+          parent: { id: "c1" },
+          body: "<p>رد على الأول</p>",
+          createdAt: "2025-07-13T12:20:00.000Z",
+          status: "NONE",
+          tags: [],
+          actionCounts: { reaction: { total: 1 } },
+          viewerActionPresence: null,
+          canReply: true,
+          replies: { edges: [], pageInfo: { endCursor: null, hasNextPage: false } },
+        },
+      },
+    ],
+    pageInfo: { endCursor: null, hasNextPage: false },
+  },
+};
+
+const CORAL_STREAM = JSON.stringify({
+  data: {
+    viewer: null,
+    story: {
+      id: "legacy-of-pain-1",
+      url: "https://rewayat.club/novel/legacy-of-pain/1/",
+      commentCounts: { totalPublished: 4, tags: { FEATURED: 0, UNANSWERED: 0, REVIEW: 0, QUESTION: 0 } },
+    },
+    settings: {},
+  },
+});
+
+function coralPage(edges, endCursor, hasNextPage) {
+  return JSON.stringify({
+    data: {
+      viewer: null,
+      story: {
+        id: "legacy-of-pain-1",
+        commentCounts: { totalPublished: 4, tags: { REVIEW: 0, QUESTION: 0 } },
+        comments: { edges, pageInfo: { endCursor, hasNextPage } },
+      },
+      settings: {},
+    },
+  });
+}
+
+const CORAL_PAGE1 = coralPage(
+  [{ node: COMMENT_NODE_1 }, { node: COMMENT_NODE_2 }],
+  "2025-06-30T10:28:56.000Z",
+  true
+);
+const CORAL_PAGE2 = coralPage([], "2025-06-30T10:28:56.000Z", false);
+
+function apiCtx(extra = {}) {
+  const seen = [];
+  return {
+    seen,
+    log: () => {},
+    xFetch: async (urlOrOpts, init) => {
+      const url = typeof urlOrOpts === "string" ? urlOrOpts : urlOrOpts.url;
+      seen.push({ url, init });
+      if (url.includes("talk.rewayat.club/api/graphql")) {
+        const body = JSON.parse((init && init.body) || "{}");
+        if (body.operationName === "StreamQuery") return ok(CORAL_STREAM);
+        if (body.operationName === "AllCommentsTabQuery") return ok(CORAL_PAGE1);
+        if (body.operationName === "AllCommentsTabContainerPaginationQuery") return ok(CORAL_PAGE2);
+        return ok(JSON.stringify({ errors: [{ message: "unknown op" }] }));
+      }
+      if (url.includes("/api/chapters/legacy-of-pain/1/")) return ok(CHAPTER_DETAIL);
+      if (url.includes("/api/chapters/legacy-of-pain/")) {
+        return ok(url.includes("page=2") ? CHAPTERS_P2 : CHAPTERS_P1);
+      }
+      if (url.includes("/api/novels/legacy-of-pain")) return ok(NOVEL_DETAIL);
+      if (url.includes("/api/novels/")) return ok(NOVELS_PAGE);
+      if (url.includes("api.rewayat.club")) return ok(NOVELS_PAGE);
+      if (extra[url]) return extra[url];
+      return { ok: false, status: 404, text: "" };
+    },
+  };
+}
+
+const NOVEL_URL = "https://rewayat.club/novel/legacy-of-pain";
+const CHAPTER_URL = "https://rewayat.club/novel/legacy-of-pain/1";
+
+beforeAll(() => {
+  ext = loadExtension("site.rewayat.js");
+});
+
+describe("site:rewayat extension", () => {
+  it("has valid metadata", () => {
+    expect(ext.id).toBe("site:rewayat");
+    expect(ext.name).toBe("نادي الروايات");
+    expect(ext.lang).toBe("ar");
+    expect(ext.version).toBe("1.0.0");
+    expect(ext.apiVersion).toBe(2);
+    expect(ext.baseUrl).toBe("https://rewayat.club");
+  });
+
+  it("parses novel info from the API detail endpoint", async () => {
+    const ctx = apiCtx();
+    const info = await ext.parseNovelInfo(NOVEL_URL, ctx);
+    expect(info.source).toBe("site:rewayat");
+    expect(info.url).toBe(NOVEL_URL);
+    expect(info.title).toBe("إرث الألم");
+    expect(info.author).toBe("14 Rf");
+    expect(info.coverUrl).toContain("media.rewayat.club");
+    expect(info.summary).toContain("تدريب جحيمي");
+    expect(info.status).toBe("متوقفة");
+    expect(info.tags).toEqual(["أكشن", "مغامرة"]);
+    expect(info.category).toBe("أكشن");
+    expect(info.totalChapters).toBe(3);
+  });
+
+  it("parseChapterList follows pagination and cleans titles", async () => {
+    const ctx = apiCtx();
+    const chapters = await ext.parseChapterList(NOVEL_URL, ctx);
+    expect(chapters.map((c) => c.number)).toEqual([1, 2, 72]);
+    expect(chapters[0].url).toBe(CHAPTER_URL);
+    expect(chapters[0].title).toBe("تدريب؟");
+    expect(chapters[1].title).not.toContain("#");
+    expect(chapters[0].uploadedAt).toBe(Date.parse("2025-05-21T18:24:30.083721+02:00"));
+  });
+
+  it("fetchLatestChapters returns only chapters after the known slice", async () => {
+    const ctx = apiCtx();
+    const latest = await ext.fetchLatestChapters(NOVEL_URL, 2, ctx);
+    expect(latest.map((c) => c.number)).toEqual([72]);
+  });
+
+  it("parseChapterContent flattens nested content fragments into paragraphs", async () => {
+    const ctx = apiCtx();
+    const text = await ext.parseChapterContent(CHAPTER_URL, ctx);
+    expect(text).toBe("في إحدى الغابات & السلام.\n\nكان صباحًا جميلًا.\n\nفقرة أخيرة هنا.");
+  });
+
+  it("searchNovels queries the search param and maps summaries", async () => {
+    const ctx = apiCtx();
+    const results = await ext.searchNovels("إرث", 1, ctx);
+    expect(ctx.seen[0].url).toContain("search=");
+    expect(results).toHaveLength(2);
+    expect(results[0]).toMatchObject({
+      source: "site:rewayat",
+      url: NOVEL_URL,
+      title: "إرث الألم",
+      category: "أكشن",
+      status: "مستمرة",
+    });
+    expect(results[1].status).toBe("مكتملة");
+    expect(results[1].url).toBe("https://rewayat.club/novel/legend-of-swordsman");
+  });
+
+  it("getCategories returns the site genre list with numeric slugs", async () => {
+    const cats = await ext.getCategories(apiCtx());
+    expect(cats).toHaveLength(14);
+    expect(cats[0]).toEqual({ name: "كوميديا", slug: "1" });
+    expect(cats[1]).toEqual({ name: "أكشن", slug: "2" });
+  });
+
+  it("getCategoryNovels filters by genre id", async () => {
+    const ctx = apiCtx();
+    const results = await ext.getCategoryNovels("2", 1, ctx);
+    expect(ctx.seen[0].url).toContain("genre=2");
+    expect(results[0].title).toBe("إرث الألم");
+  });
+
+  it("getSortOptions exposes the site ordering values", async () => {
+    const sorts = await ext.getSortOptions(apiCtx());
+    expect(sorts.map((s) => s.slug)).toContain("-num_chapters");
+    expect(sorts.map((s) => s.slug)).toContain("english");
+  });
+
+  it("getCommentCount reads totalPublished from Coral StreamQuery", async () => {
+    const ctx = apiCtx();
+    const res = await ext.getCommentCount(CHAPTER_URL, ctx);
+    expect(res.count).toBe(4);
+    const body = JSON.parse(ctx.seen[0].init.body);
+    expect(body.operationName).toBe("StreamQuery");
+    expect(body.variables.storyID).toBe("legacy-of-pain-1");
+    expect(body.variables.storyURL).toBe("https://rewayat.club/novel/legacy-of-pain/1/");
+  });
+
+  it("getComments flattens replies with likes and avatars, paginating via cursor", async () => {
+    const ctx = apiCtx();
+    const res = await ext.getComments(CHAPTER_URL, ctx);
+    expect(res.count).toBe(4);
+    expect(res.comments).toHaveLength(4);
+    const byId = Object.fromEntries(res.comments.map((c) => [c.id, c]));
+    expect(byId.c1.likes).toBe(3);
+    expect(byId.c1.author).toBe("Laughing");
+    expect(byId.c1.authorAvatar).toBe("https://lh3.googleusercontent.com/a/abc=s96-c");
+    expect(byId.c1.body).toBe("أول تعليق");
+    expect(byId.c1.parentId).toBeNull();
+    expect(byId.c1r1.parentId).toBe("c1");
+    expect(byId.c1r1.likes).toBe(1);
+    expect(byId.c1r2.parentId).toBe("c1r1");
+    expect(byId.c1r2.body).toBe("رد عميق من allChildComments");
+    expect(byId.c2.authorAvatar).toBeUndefined();
+    expect(byId.c2.createdAt).toBe(Date.parse("2025-06-30T10:28:56.000Z"));
+    // ascending by createdAt
+    const times = res.comments.map((c) => c.createdAt);
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+  });
+
+  it("getCommentReplies returns the descendants of a comment", async () => {
+    const ctx = apiCtx();
+    const res = await ext.getCommentReplies(CHAPTER_URL, "c1", "c1", ctx);
+    expect(res.comments.map((c) => c.id)).toEqual(["c1r1", "c1r2"]);
+  });
+
+  it("postComment and voteComment are login-gated with a clear error", async () => {
+    const ctx = apiCtx();
+    await expect(ext.postComment(CHAPTER_URL, { body: "hi" }, ctx)).rejects.toThrow(/rewayat-auth-required/);
+    await expect(
+      ext.voteComment(CHAPTER_URL, { commentId: "c1", vote: 1, siteUserId: "u1" }, ctx)
+    ).rejects.toThrow(/rewayat-auth-required/);
+  });
+});

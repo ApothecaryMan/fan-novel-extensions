@@ -226,6 +226,34 @@ const HOME_NOVELS = JSON.stringify({
   novels_featured: [],
 });
 
+function pagedCtx(totalRows, pageRows, delayMs) {
+  const state = { requests: [], inflight: 0, maxInflight: 0 };
+  const rows = Array.from({ length: totalRows }, (_, i) => ({
+    number: i + 1,
+    title: `فصل ${i + 1}`,
+    date: "2025-01-01T00:00:00.000000+02:00",
+    uploader: { username: "u" },
+  }));
+  state.log = () => {};
+  state.xFetch = async (url) => {
+    state.requests.push(url);
+    state.inflight++;
+    state.maxInflight = Math.max(state.maxInflight, state.inflight);
+    await new Promise((r) => setTimeout(r, delayMs));
+    state.inflight--;
+    const m = String(url).match(/[?&]page=(\d+)/);
+    const page = m ? parseInt(m[1], 10) : 1;
+    const slice = rows.slice((page - 1) * pageRows, page * pageRows);
+    return ok(JSON.stringify({
+      count: totalRows,
+      next: page * pageRows < totalRows ? "next" : null,
+      previous: null,
+      results: slice,
+    }));
+  };
+  return state;
+}
+
 function apiCtx(extra = {}) {
   const seen = [];
   return {
@@ -268,7 +296,7 @@ describe("site:rewayat extension", () => {
     expect(ext.id).toBe("site:rewayat");
     expect(ext.name).toBe("نادي الروايات");
     expect(ext.lang).toBe("ar");
-    expect(ext.version).toBe("1.0.1");
+    expect(ext.version).toBe("1.0.2");
     expect(ext.apiVersion).toBe(2);
     expect(ext.baseUrl).toBe("https://rewayat.club");
   });
@@ -286,6 +314,8 @@ describe("site:rewayat extension", () => {
     expect(info.tags).toEqual(["أكشن", "مغامرة"]);
     expect(info.category).toBe("أكشن");
     expect(info.totalChapters).toBe(3);
+    const countReq = ctx.seen.find((s) => s.url.includes("/api/chapters/"));
+    expect(countReq.url).toContain("page_size=1");
   });
 
   it("parseChapterList follows pagination and cleans titles", async () => {
@@ -296,6 +326,25 @@ describe("site:rewayat extension", () => {
     expect(chapters[0].title).toBe("تدريب؟");
     expect(chapters[1].title).not.toContain("#");
     expect(chapters[0].uploadedAt).toBe(Date.parse("2025-05-21T18:24:30.083721+02:00"));
+    expect(ctx.seen[0].url).toContain("page_size=250");
+  });
+
+  it("parseChapterList fetches remaining pages in parallel", async () => {
+    const ctx = pagedCtx(60, 20, 25);
+    const chapters = await ext.parseChapterList("https://rewayat.club/novel/big-novel", ctx);
+    expect(chapters).toHaveLength(60);
+    expect(chapters[59].number).toBe(60);
+    expect(ctx.maxInflight).toBeGreaterThan(1);
+    expect(ctx.requests.every((u) => u.includes("page_size=250"))).toBe(true);
+  });
+
+  it("parseChapterList caches the chapter list per slug", async () => {
+    const ctx = pagedCtx(40, 20, 1);
+    await ext.parseChapterList("https://rewayat.club/novel/cache-novel", ctx);
+    const afterFirst = ctx.requests.length;
+    const again = await ext.parseChapterList("https://rewayat.club/novel/cache-novel", ctx);
+    expect(again).toHaveLength(40);
+    expect(ctx.requests.length).toBe(afterFirst);
   });
 
   it("fetchLatestChapters returns only chapters after the known slice", async () => {

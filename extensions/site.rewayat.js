@@ -1,7 +1,7 @@
 // @id site:rewayat
 // @name نادي الروايات
 // @lang ar
-// @version 1.0.1
+// @version 1.0.2
 // @apiVersion 2
 // @baseUrl https://rewayat.club
 
@@ -9,7 +9,7 @@ registerExtension({
   id: 'site:rewayat',
   name: 'نادي الروايات',
   lang: 'ar',
-  version: '1.0.1',
+  version: '1.0.2',
   apiVersion: 2,
   baseUrl: 'https://rewayat.club',
 
@@ -25,6 +25,7 @@ registerExtension({
     [13, 'رعب'], [14, 'حريم']
   ],
   _coralCache: { ttl: 5 * 60 * 1000, cap: 8, map: Object.create(null) },
+  _chapterCache: { ttl: 5 * 60 * 1000, cap: 4, map: Object.create(null) },
 
   _slugFromUrl: function (url) {
     var m = String(url || '').match(/\/novel\/([^/?#]+)/);
@@ -178,7 +179,7 @@ registerExtension({
     var totalChapters;
     try {
       var page1 = await this._fetchJson(
-        this._API + '/api/chapters/' + encodeURIComponent(slug) + '/?ordering=number&page=1', ctx, 'فشل جلب الفصول');
+        this._API + '/api/chapters/' + encodeURIComponent(slug) + '/?ordering=number&page=1&page_size=1', ctx, 'فشل جلب الفصول');
       if (typeof page1.count === 'number') totalChapters = page1.count;
     } catch (e) { /* count is a nice-to-have */ }
     if (totalChapters !== undefined) info.totalChapters = totalChapters;
@@ -188,28 +189,53 @@ registerExtension({
   parseChapterList: async function (novelUrl, ctx) {
     var slug = this._slugFromUrl(novelUrl);
     if (!slug) throw new Error('رابط الرواية غير صالح');
-    var chapters = [];
-    var page = 1;
-    while (page <= 200) {
-      var data = await this._fetchJson(
-        this._API + '/api/chapters/' + encodeURIComponent(slug) + '/?ordering=number&page=' + page,
+    var cache = this._chapterCache;
+    var hit = cache.map[slug];
+    if (hit && (Date.now() - hit.t) < cache.ttl) return hit.chapters.slice();
+
+    var self = this;
+    var fetchPage = function (page) {
+      return self._fetchJson(
+        self._API + '/api/chapters/' + encodeURIComponent(slug) + '/?ordering=number&page_size=250&page=' + page,
         ctx, 'فشل جلب قائمة الفصول');
-      var rows = data.results || [];
-      for (var i = 0; i < rows.length; i++) {
-        var num = parseInt(rows[i].number, 10);
-        if (isNaN(num)) continue;
-        var ts = rows[i].date ? Date.parse(rows[i].date) : NaN;
-        chapters.push({
-          url: this._chapterUrl(slug, num),
-          number: num,
-          title: String(rows[i].title || '').replace(/^#\s*/, '').trim(),
-          uploadedAt: isNaN(ts) ? undefined : ts
-        });
+    };
+    var first = await fetchPage(1);
+    var rows = (first.results || []).slice();
+    var count = typeof first.count === 'number' ? first.count : NaN;
+    if (!isNaN(count) && count > rows.length && rows.length > 0) {
+      var totalPages = Math.ceil(count / rows.length);
+      var pages = [];
+      for (var p = 2; p <= totalPages; p++) pages.push(p);
+      for (var b = 0; b < pages.length; b += 16) {
+        var datas = await Promise.all(pages.slice(b, b + 16).map(fetchPage));
+        for (var d = 0; d < datas.length; d++) rows = rows.concat(datas[d].results || []);
       }
-      if (!data.next) break;
-      page++;
+    } else {
+      var next = first.next;
+      var guard = 0;
+      while (next && guard++ < 200) {
+        var data = await this._fetchJson(String(next).replace(/^http:\/\//, 'https://'), ctx, 'فشل جلب قائمة الفصول');
+        rows = rows.concat(data.results || []);
+        next = data.next;
+      }
+    }
+
+    var chapters = [];
+    for (var i = 0; i < rows.length; i++) {
+      var num = parseInt(rows[i].number, 10);
+      if (isNaN(num)) continue;
+      var ts = rows[i].date ? Date.parse(rows[i].date) : NaN;
+      chapters.push({
+        url: this._chapterUrl(slug, num),
+        number: num,
+        title: String(rows[i].title || '').replace(/^#\s*/, '').trim(),
+        uploadedAt: isNaN(ts) ? undefined : ts
+      });
     }
     chapters.sort(function (a, b) { return a.number - b.number; });
+    cache.map[slug] = { t: Date.now(), chapters: chapters };
+    var keys = Object.keys(cache.map);
+    if (keys.length > cache.cap) delete cache.map[keys[0]];
     return chapters;
   },
 

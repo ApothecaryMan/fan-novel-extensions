@@ -305,7 +305,7 @@ describe("site:rewayat extension", () => {
     expect(ext.id).toBe("site:rewayat");
     expect(ext.name).toBe("نادي الروايات");
     expect(ext.lang).toBe("ar");
-    expect(ext.version).toBe("1.0.4");
+    expect(ext.version).toBe("1.0.5");
     expect(ext.apiVersion).toBe(2);
     expect(ext.baseUrl).toBe("https://rewayat.club");
   });
@@ -334,8 +334,67 @@ describe("site:rewayat extension", () => {
     expect(chapters[0].url).toBe(CHAPTER_URL);
     expect(chapters[0].title).toBe("تدريب؟");
     expect(chapters[1].title).not.toContain("#");
-    expect(chapters[0].uploadedAt).toBeUndefined();
     expect(ctx.seen[0].url).toContain("/api/chapters/legacy-of-pain/all/");
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+    const again = await fresh.parseChapterList(NOVEL_URL, ctx);
+    expect(again[0].uploadedAt).toBe(Date.parse("2025-05-21T18:24:30.083721+02:00"));
+  });
+
+  it("separate dates fetch merges publish dates on the next call without blocking the first", async () => {
+    const fresh = loadExtension("site.rewayat.js");
+    let pagedReqs = 0;
+    const ctx = {
+      log: () => {},
+      xFetch: async (url) => {
+        if (String(url).includes("/all/")) {
+          return ok(JSON.stringify([{ number: 1, title: "أ" }, { number: 2, title: "ب" }]));
+        }
+        pagedReqs++;
+        await new Promise((r) => setTimeout(r, 30));
+        return ok(JSON.stringify({
+          count: 2,
+          next: null,
+          previous: null,
+          results: [
+            { number: 1, title: "أ", date: "2025-01-01T00:00:00.000000+02:00" },
+            { number: 2, title: "ب", date: "2025-01-02T00:00:00.000000+02:00" },
+          ],
+        }));
+      },
+    };
+    const url = "https://rewayat.club/novel/dates-novel";
+    const first = await fresh.parseChapterList(url, ctx);
+    expect(first[0].uploadedAt).toBeUndefined();
+    await new Promise((r) => setTimeout(r, 80));
+    const second = await fresh.parseChapterList(url, ctx);
+    expect(second[0].uploadedAt).toBe(Date.parse("2025-01-01T00:00:00.000000+02:00"));
+    expect(second[1].uploadedAt).toBe(Date.parse("2025-01-02T00:00:00.000000+02:00"));
+    expect(pagedReqs).toBe(1);
+  });
+
+  it("dates fetch failure never breaks or repeats within the cache window", async () => {
+    const fresh = loadExtension("site.rewayat.js");
+    let pagedReqs = 0;
+    const ctx = {
+      log: () => {},
+      xFetch: async (url) => {
+        if (String(url).includes("/all/")) {
+          return ok(JSON.stringify([{ number: 1, title: "أ" }]));
+        }
+        pagedReqs++;
+        await new Promise((r) => setTimeout(r, 10));
+        return { ok: false, status: 500, text: "" };
+      },
+    };
+    const url = "https://rewayat.club/novel/failing-dates-novel";
+    const first = await fresh.parseChapterList(url, ctx);
+    expect(first).toHaveLength(1);
+    await new Promise((r) => setTimeout(r, 80));
+    const second = await fresh.parseChapterList(url, ctx);
+    expect(second).toHaveLength(1);
+    expect(second[0].uploadedAt).toBeUndefined();
+    expect(pagedReqs).toBe(1);
   });
 
   it("parseNovelInfo prefetch is shared with parseChapterList", async () => {

@@ -1,7 +1,7 @@
 // @id site:rewayat
 // @name نادي الروايات
 // @lang ar
-// @version 1.0.4
+// @version 1.0.5
 // @apiVersion 2
 // @baseUrl https://rewayat.club
 
@@ -9,7 +9,7 @@ registerExtension({
   id: 'site:rewayat',
   name: 'نادي الروايات',
   lang: 'ar',
-  version: '1.0.4',
+  version: '1.0.5',
   apiVersion: 2,
   baseUrl: 'https://rewayat.club',
 
@@ -254,6 +254,58 @@ registerExtension({
     return chapters;
   },
 
+  _fetchDatesMap: async function (slug, ctx) {
+    var map = Object.create(null);
+    var collect = function (rows) {
+      for (var i = 0; i < (rows || []).length; i++) {
+        var num = parseInt(rows[i].number, 10);
+        var ts = rows[i].date ? Date.parse(rows[i].date) : NaN;
+        if (!isNaN(num) && !isNaN(ts)) map[num] = ts;
+      }
+    };
+    try {
+      var self = this;
+      var fetchPage = function (page) {
+        return self._fetchJson(
+          self._API + '/api/chapters/' + encodeURIComponent(slug) + '/?ordering=number&page_size=250&page=' + page,
+          ctx, 'فشل جلب تواريخ الفصول');
+      };
+      var first = await fetchPage(1);
+      collect(first.results);
+      var count = typeof first.count === 'number' ? first.count : NaN;
+      var pageSize = (first.results || []).length || 250;
+      if (!isNaN(count) && count > pageSize) {
+        var totalPages = Math.min(Math.ceil(count / pageSize), 40);
+        var pages = [];
+        for (var p = 2; p <= totalPages; p++) pages.push(p);
+        for (var b = 0; b < pages.length; b += 16) {
+          var settled = await Promise.allSettled(pages.slice(b, b + 16).map(fetchPage));
+          for (var s = 0; s < settled.length; s++) {
+            if (settled[s].status === 'fulfilled') collect(settled[s].value.results);
+          }
+        }
+      }
+    } catch (e) { /* dates are best-effort */ }
+    return map;
+  },
+
+  _startDatesFetch: function (slug, ctx, entry) {
+    if (!entry || entry.datesPromise || entry.datesDone) return;
+    var self = this;
+    entry.datesPromise = (async function () {
+      var map = await self._fetchDatesMap(slug, ctx);
+      entry.datesDone = true;
+      if (entry.chapters) {
+        for (var i = 0; i < entry.chapters.length; i++) {
+          var ts = map[entry.chapters[i].number];
+          if (ts) entry.chapters[i].uploadedAt = ts;
+        }
+      }
+      return map;
+    })();
+    entry.datesPromise.catch(function () {});
+  },
+
   _getChapterList: function (slug, ctx) {
     var cache = this._chapterCache;
     var hit = cache.map[slug];
@@ -264,12 +316,14 @@ registerExtension({
     var self = this;
     var promise = (async function () {
       var rows = await self._fetchAllRows(slug, ctx);
+      var fromAll = !!rows;
       if (!rows) rows = await self._fetchPagedRows(slug, ctx);
       var chapters = self._rowsToChapters(slug, rows);
       var entry = cache.map[slug];
       if (entry && entry.promise === promise) {
         entry.chapters = chapters;
         entry.t = Date.now();
+        if (fromAll) self._startDatesFetch(slug, ctx, entry);
       }
       return chapters;
     })();

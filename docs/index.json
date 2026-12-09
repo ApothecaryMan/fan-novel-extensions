@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1796806290513,
+  "generatedAt": 1796806793031,
   "extensions": [
     {
       "id": "site:cenele",
@@ -65,10 +65,10 @@
       "id": "site:rewayat",
       "name": "نادي الروايات",
       "lang": "ar",
-      "version": "1.0.4",
+      "version": "1.0.5",
       "apiVersion": 2,
-      "size": 23960,
-      "sha256": "2a290ff18c96ac65b8a2213ef83f6dd478e065bba911ba6392d3375ee60c7db8",
+      "size": 26023,
+      "sha256": "47ac68919bfc0ce2e6cb42184c7419851cefdc0beb0cfd5a6942fc8820946a16",
       "url": "site.rewayat.js",
       "baseUrl": "https://rewayat.club",
       "icon": "icons/rewayat.png"
@@ -120,5 +120,5 @@
       "icon": "icons/wuxiaworld.png"
     }
   ],
-  "signature": "f1O-VgF3JCgtoddGpbAkGkmJ948txIniC1sItdSYGOgYDpJCAKp6U98iIGvaGc1U9JyaCHIY1ltL08uk1dqyBg"
+  "signature": "PizskTDBrVmIcs-XuVlIqc_OLd7R6r3iTDsiqB2D6l3Y4ufjIFHwidTffzURvEgtrArbs0n_YWdqRRM6TbDdCw"
 }

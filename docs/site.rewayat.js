@@ -1,7 +1,7 @@
 // @id site:rewayat
 // @name نادي الروايات
 // @lang ar
-// @version 1.0.3
+// @version 1.0.4
 // @apiVersion 2
 // @baseUrl https://rewayat.club
 
@@ -9,14 +9,13 @@ registerExtension({
   id: 'site:rewayat',
   name: 'نادي الروايات',
   lang: 'ar',
-  version: '1.0.3',
+  version: '1.0.4',
   apiVersion: 2,
   baseUrl: 'https://rewayat.club',
 
   _API: 'https://api.rewayat.club',
   _CORAL: 'https://talk.rewayat.club',
   _CORAL_STREAM_QUERY: '94084eeeed3bd51950064cc8d07b5c40',
-  _CORAL_ALL_COMMENTS_QUERY: '03389a0bb6eb2348569224b1a6b4219e',
   _CORAL_PAGINATION_QUERY: 'fe810f606e292cc9fe27e8975d5dcd9f',
   _GENRES: [
     [1, 'كوميديا'], [2, 'أكشن'], [3, 'دراما'], [4, 'فانتازيا'],
@@ -458,6 +457,8 @@ registerExtension({
   getCommentCount: async function (chapterUrl, ctx) {
     var m = this._chapterFromUrl(chapterUrl);
     if (!m) throw new Error('رابط الفصل غير صالح');
+    var hit = this._coralCache.map[this._chapterUrl(m.slug, m.number)];
+    if (hit && hit.data && (Date.now() - hit.t) < this._coralCache.ttl) return { count: hit.data.count };
     var data = await this._coralPost('StreamQuery', this._CORAL_STREAM_QUERY, this._coralVariables(m.slug, m.number), ctx);
     var total = data.story && data.story.commentCounts ? data.story.commentCounts.totalPublished : NaN;
     return { count: isNaN(total) || total < 0 ? 0 : total };
@@ -563,9 +564,9 @@ registerExtension({
     if (hit && (Date.now() - hit.t) < cache.ttl) return hit.data;
 
     var vars = this._coralVariables(m.slug, m.number);
-    var first = await this._coralPost('AllCommentsTabQuery', this._CORAL_ALL_COMMENTS_QUERY, {
-      storyID: vars.storyID, storyURL: vars.storyURL, storyMode: null,
-      commentsOrderBy: 'CREATED_AT_DESC', flattenReplies: false,
+    var first = await this._coralPost('AllCommentsTabContainerPaginationQuery', this._CORAL_PAGINATION_QUERY, {
+      storyID: vars.storyID, cursor: null, count: 1000,
+      flattenReplies: false, orderBy: 'CREATED_AT_DESC',
       ratingFilter: null, refreshStream: false, tag: null
     }, ctx);
     var story = first.story;
@@ -579,7 +580,7 @@ registerExtension({
     var guard = 0;
     while (conn.pageInfo && conn.pageInfo.hasNextPage && guard++ < 25) {
       var next = await this._coralPost('AllCommentsTabContainerPaginationQuery', this._CORAL_PAGINATION_QUERY, {
-        storyID: vars.storyID, cursor: conn.pageInfo.endCursor, count: 20,
+        storyID: vars.storyID, cursor: conn.pageInfo.endCursor, count: 1000,
         flattenReplies: false, orderBy: 'CREATED_AT_DESC',
         ratingFilter: null, refreshStream: false, tag: null
       }, ctx);

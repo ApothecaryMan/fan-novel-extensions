@@ -272,8 +272,9 @@ function apiCtx(extra = {}) {
       if (url.includes("talk.rewayat.club/api/graphql")) {
         const body = JSON.parse((init && init.body) || "{}");
         if (body.operationName === "StreamQuery") return ok(CORAL_STREAM);
-        if (body.operationName === "AllCommentsTabQuery") return ok(CORAL_PAGE1);
-        if (body.operationName === "AllCommentsTabContainerPaginationQuery") return ok(CORAL_PAGE2);
+        if (body.operationName === "AllCommentsTabContainerPaginationQuery") {
+          return ok(body.variables && body.variables.cursor ? CORAL_PAGE2 : CORAL_PAGE1);
+        }
         return ok(JSON.stringify({ errors: [{ message: "unknown op" }] }));
       }
       if (url.includes("/api/chapters/weekly/list/")) return ok(WEEKLY_PAGE);
@@ -304,7 +305,7 @@ describe("site:rewayat extension", () => {
     expect(ext.id).toBe("site:rewayat");
     expect(ext.name).toBe("نادي الروايات");
     expect(ext.lang).toBe("ar");
-    expect(ext.version).toBe("1.0.3");
+    expect(ext.version).toBe("1.0.4");
     expect(ext.apiVersion).toBe(2);
     expect(ext.baseUrl).toBe("https://rewayat.club");
   });
@@ -463,6 +464,31 @@ describe("site:rewayat extension", () => {
     // ascending by createdAt
     const times = res.comments.map((c) => c.createdAt);
     expect(times).toEqual([...times].sort((a, b) => a - b));
+  });
+
+  it("getComments fetches all top-level comments in one big pagination request and serves count from cache", async () => {
+    const fresh = loadExtension("site.rewayat.js");
+    let gql = 0;
+    const ctx = {
+      log: () => {},
+      xFetch: async (url, init) => {
+        if (String(url).includes("talk.rewayat.club")) {
+          gql++;
+          const body = JSON.parse(init.body);
+          expect(body.operationName).toBe("AllCommentsTabContainerPaginationQuery");
+          expect(body.variables.count).toBe(1000);
+          expect(body.variables.cursor).toBeNull();
+          return ok(coralPage([{ node: COMMENT_NODE_2 }], null, false));
+        }
+        return { ok: false, status: 404, text: "" };
+      },
+    };
+    const res = await fresh.getComments(CHAPTER_URL, ctx);
+    expect(res.comments).toHaveLength(1);
+    expect(gql).toBe(1);
+    const cnt = await fresh.getCommentCount(CHAPTER_URL, ctx);
+    expect(cnt.count).toBe(4);
+    expect(gql).toBe(1);
   });
 
   it("getCommentReplies returns the descendants of a comment", async () => {

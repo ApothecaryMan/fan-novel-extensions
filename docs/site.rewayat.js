@@ -1,7 +1,7 @@
 // @id site:rewayat
 // @name نادي الروايات
 // @lang ar
-// @version 1.0.0
+// @version 1.0.1
 // @apiVersion 2
 // @baseUrl https://rewayat.club
 
@@ -9,7 +9,7 @@ registerExtension({
   id: 'site:rewayat',
   name: 'نادي الروايات',
   lang: 'ar',
-  version: '1.0.0',
+  version: '1.0.1',
   apiVersion: 2,
   baseUrl: 'https://rewayat.club',
 
@@ -261,14 +261,69 @@ registerExtension({
     return this._listNovels({ search: q, page: this._pageNum(page) }, ctx);
   },
 
+  _latestUpdatedNovels: async function (page, ctx) {
+    var res;
+    try {
+      res = await ctx.xFetch(this._API + '/api/chapters/weekly/list/?page=' + page);
+    } catch (e) {
+      return [];
+    }
+    if (!res || !res.ok) return [];
+    var data;
+    try {
+      data = JSON.parse(res.text || '{}');
+    } catch (e) {
+      return [];
+    }
+    var rows = data.results || [];
+    var seen = Object.create(null);
+    var out = [];
+    for (var i = 0; i < rows.length; i++) {
+      var novel = rows[i] && rows[i].novel;
+      if (!novel || !novel.slug || seen[novel.slug]) continue;
+      seen[novel.slug] = true;
+      out.push(this._summary(novel));
+    }
+    return out;
+  },
+
+  _recentlyAddedNovels: async function (page, ctx) {
+    var res;
+    try {
+      res = await ctx.xFetch(this._API + '/api/home/novels/');
+    } catch (e) {
+      return [];
+    }
+    if (!res || !res.ok) return [];
+    var data;
+    try {
+      data = JSON.parse(res.text || '{}');
+    } catch (e) {
+      return [];
+    }
+    var rows = data.novels_recently_added || [];
+    if (!rows.length) return [];
+    var start = (page - 1) * rows.length;
+    var out = [];
+    for (var i = start; i < Math.min(start + rows.length, rows.length); i++) {
+      out.push(this._summary(rows[i]));
+    }
+    return out;
+  },
+
   getPopularNovels: async function (page, sort, ctx) {
     if (sort && typeof sort.xFetch === 'function') { ctx = sort; sort = ''; }
+    var pageNum = this._pageNum(page);
+    if (sort === 'latest-updated') return this._latestUpdatedNovels(pageNum, ctx);
+    if (sort === 'recently-added') return this._recentlyAddedNovels(pageNum, ctx);
     var ordering = (typeof sort === 'string' && sort) ? sort : '-num_chapters';
-    return this._listNovels({ ordering: ordering, page: this._pageNum(page) }, ctx);
+    return this._listNovels({ ordering: ordering, page: pageNum }, ctx);
   },
 
   getSortOptions: async function () {
     return [
+      { name: 'الأحدث تحديثًا', slug: 'latest-updated' },
+      { name: 'الأحدث إضافة', slug: 'recently-added' },
       { name: 'عدد الفصول - من الأعلى للأقل', slug: '-num_chapters' },
       { name: 'عدد الفصول - من الأقل للأعلى', slug: 'num_chapters' },
       { name: 'الاسم - A to Z', slug: 'english' },

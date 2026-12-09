@@ -193,6 +193,39 @@ const CORAL_PAGE1 = coralPage(
 );
 const CORAL_PAGE2 = coralPage([], "2025-06-30T10:28:56.000Z", false);
 
+const WEEKLY_PAGE = JSON.stringify({
+  count: 3,
+  next: null,
+  previous: null,
+  results: [
+    {
+      number: 10,
+      title: "الفصل 10",
+      date: "2026-12-09T09:14:41.634448+02:00",
+      novel: { arabic: "سلطانة الندم", english: "novel-143-48489", slug: "novel-143-48489", poster_url: "https://media.rewayat.club/novel/x/d526.cover.jpg", original: true },
+    },
+    {
+      number: 9,
+      title: "الفصل 9",
+      date: "2026-12-09T08:00:00.000000+02:00",
+      novel: { arabic: "سلطانة الندم", english: "novel-143-48489", slug: "novel-143-48489", poster_url: "https://media.rewayat.club/novel/x/d526.cover.jpg", original: true },
+    },
+    {
+      number: 3,
+      title: "الفصل 3",
+      date: "2026-12-08T17:59:19.469079+02:00",
+      novel: { arabic: "رواية أخرى", english: "other-novel", slug: "other-novel", poster_url: "https://media.rewayat.club/novel/y/c.jpg", original: false },
+    },
+  ],
+});
+
+const HOME_NOVELS = JSON.stringify({
+  novels_recently_added: [
+    { arabic: "رواية جديدة", english: "A New Novel", slug: "a-new-novel", poster_url: "https://media.rewayat.club/novel/z/c.jpg", original: true },
+  ],
+  novels_featured: [],
+});
+
 function apiCtx(extra = {}) {
   const seen = [];
   return {
@@ -208,6 +241,8 @@ function apiCtx(extra = {}) {
         if (body.operationName === "AllCommentsTabContainerPaginationQuery") return ok(CORAL_PAGE2);
         return ok(JSON.stringify({ errors: [{ message: "unknown op" }] }));
       }
+      if (url.includes("/api/chapters/weekly/list/")) return ok(WEEKLY_PAGE);
+      if (url.includes("/api/home/novels/")) return ok(HOME_NOVELS);
       if (url.includes("/api/chapters/legacy-of-pain/1/")) return ok(CHAPTER_DETAIL);
       if (url.includes("/api/chapters/legacy-of-pain/")) {
         return ok(url.includes("page=2") ? CHAPTERS_P2 : CHAPTERS_P1);
@@ -233,7 +268,7 @@ describe("site:rewayat extension", () => {
     expect(ext.id).toBe("site:rewayat");
     expect(ext.name).toBe("نادي الروايات");
     expect(ext.lang).toBe("ar");
-    expect(ext.version).toBe("1.0.0");
+    expect(ext.version).toBe("1.0.1");
     expect(ext.apiVersion).toBe(2);
     expect(ext.baseUrl).toBe("https://rewayat.club");
   });
@@ -309,6 +344,25 @@ describe("site:rewayat extension", () => {
     const sorts = await ext.getSortOptions(apiCtx());
     expect(sorts.map((s) => s.slug)).toContain("-num_chapters");
     expect(sorts.map((s) => s.slug)).toContain("english");
+    expect(sorts.map((s) => s.slug)).toContain("latest-updated");
+    expect(sorts.map((s) => s.slug)).toContain("recently-added");
+  });
+
+  it("getPopularNovels with latest-updated dedupes the weekly chapters feed", async () => {
+    const ctx = apiCtx();
+    const results = await ext.getPopularNovels(1, "latest-updated", ctx);
+    expect(ctx.seen[0].url).toContain("/api/chapters/weekly/list/?page=1");
+    expect(results.map((r) => r.title)).toEqual(["سلطانة الندم", "رواية أخرى"]);
+    expect(results[0].url).toBe("https://rewayat.club/novel/novel-143-48489");
+    expect(results[0].coverUrl).toContain("media.rewayat.club");
+  });
+
+  it("getPopularNovels with recently-added reads the home feed", async () => {
+    const ctx = apiCtx();
+    const results = await ext.getPopularNovels(1, "recently-added", ctx);
+    expect(ctx.seen[0].url).toContain("/api/home/novels/");
+    expect(results.map((r) => r.title)).toEqual(["رواية جديدة"]);
+    expect(results[0].url).toBe("https://rewayat.club/novel/a-new-novel");
   });
 
   it("getCommentCount reads totalPublished from Coral StreamQuery", async () => {

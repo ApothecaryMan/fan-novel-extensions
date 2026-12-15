@@ -18,7 +18,7 @@
 // @id site:truthnovel
 // @name Arab Novels
 // @lang ar
-// @version 2.0.1
+// @version 2.0.2
 // @apiVersion 2
 // @baseUrl https://arabnovels.com
 
@@ -140,7 +140,7 @@ registerExtension({
   id: "site:truthnovel",
   name: "Arab Novels",
   lang: "ar",
-  version: "2.0.1",
+  version: "2.0.2",
   apiVersion: 2,
   baseUrl: "https://arabnovels.com",
 
@@ -768,7 +768,7 @@ registerExtension({
         function () { return ""; });
     }));
     var found = {};
-    var names = ["createCommentAction", "reactAction", "listCommentsAction"];
+    var names = ["createCommentAction", "reactAction", "listCommentsAction", "uploadCommentImageAction"];
     for (var t = 0; t < texts.length; t++) {
       var txt = texts[t];
       if (!txt || txt.indexOf("createServerReference") === -1) continue;
@@ -777,9 +777,9 @@ registerExtension({
         var am = txt.match(new RegExp("createServerReference\\)?\\(\"([0-9a-f]{10,})\"[^)]*\"" + names[i] + "\""));
         if (am) found[names[i]] = am[1];
       }
-      if (found.createCommentAction && found.reactAction && found.listCommentsAction) break;
+      if (found.createCommentAction && found.reactAction && found.listCommentsAction && found.uploadCommentImageAction) break;
     }
-    var ids = { create: found.createCommentAction || "", react: found.reactAction || "", list: found.listCommentsAction || "" };
+    var ids = { create: found.createCommentAction || "", react: found.reactAction || "", list: found.listCommentsAction || "", uploadImage: found.uploadCommentImageAction || "" };
     self._nxActionCache = ids;
     return ids;
   },
@@ -841,6 +841,51 @@ registerExtension({
     return parsed;
   },
 
+  uploadCommentImage: async function (chapterUrl, input, ctx) {
+    this._nxSiteUserId(input);
+    var allowed = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"];
+    var mimeType = input && input.mimeType ? String(input.mimeType) : "";
+    if (!input || typeof input.base64 !== "string" || !input.base64.trim() || allowed.indexOf(mimeType) === -1) {
+      throw new Error("صورة غير صالحة للرفع");
+    }
+    var extMap = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/avif": "avif" };
+    var fileName = (input.fileName && String(input.fileName).trim())
+      ? String(input.fileName)
+      : ("image." + (extMap[mimeType] || "jpg"));
+    if (!fileName) fileName = "image.jpg";
+    var fullUrl = this._absUrl(chapterUrl);
+    var ids = await this._nxActionIds(fullUrl, ctx);
+    if (!ids.uploadImage) throw new Error("تعذر رفع الصور (تحديث الموقع؟)");
+    var label = "فشل رفع الصورة";
+    var res = await ctx.xFetch(fullUrl, {
+      method: "POST",
+      headers: { "Next-Action": ids.uploadImage, "Accept": "text/x-component", "Origin": "https://arabnovels.com", "Referer": fullUrl },
+      multipart: [{ name: "0", value: '["$K1"]' }, { name: "1_file", base64: String(input.base64), fileName: fileName, contentType: mimeType }]
+    });
+    if (!res) throw new Error(label + ": network");
+    var parsed = null;
+    var fallback = null;
+    var text = res.text || "";
+    var lines = text.split("\n");
+    for (var i = 0; i < lines.length; i++) {
+      var ln = lines[i].replace(/^[0-9a-zA-Z]+:/, "");
+      if (ln.charAt(0) !== "{" && ln.charAt(0) !== "[") continue;
+      try {
+        var cand = JSON.parse(ln);
+        if (!cand || typeof cand !== "object") continue;
+        if (typeof cand.ok !== "undefined" || cand.error || typeof cand.success !== "undefined") { parsed = cand; break; }
+        if (cand.id || cand.commentId || cand.comment_id) fallback = cand;
+        else if (!fallback) fallback = cand;
+      } catch (e) { /* not JSON */ }
+    }
+    if (!parsed) parsed = fallback;
+    if (!res.ok && !parsed) this._nxAuthError(res, parsed, label);
+    if (!parsed) throw new Error(label + ": " + res.status);
+    if (parsed.ok === false || parsed.success === false) this._nxAuthError(res, parsed, label);
+    var d = (parsed && parsed.data) ? parsed.data : parsed;
+    return { ok: true, id: String(d.id), url: d.url ? this._absUrl(d.url) : undefined, width: d.width || null, height: d.height || null };
+  },
+
   _nxBustChapter: function (readUrl) {
     for (var k in _htmlCache) {
       if (this._normKey(k) === this._normKey(readUrl)) {
@@ -855,9 +900,11 @@ registerExtension({
 
   postComment: async function (chapterUrl, input, ctx) {
     this._nxSiteUserId(input);
+    var attIds = (input && Array.isArray(input.attachmentIds)) ? input.attachmentIds.filter(Boolean) : [];
+    var imageId = attIds.length ? String(attIds[0]) : null;
     var body = input && input.body ? String(input.body).trim() : "";
-    if (!body) throw new Error("نص التعليق فارغ");
-    if (body.length < 2) throw new Error("التعليق قصير جدًا");
+    if (!imageId && !body) throw new Error("نص التعليق فارغ");
+    if (!imageId && body.length < 2) throw new Error("التعليق قصير جدًا");
     var fullUrl = this._absUrl(chapterUrl);
     var pageRes = await _fetchCachedPage(fullUrl, ctx);
     if (!pageRes || !pageRes.ok || !pageRes.text) throw new Error("فشل فتح صفحة الفصل");
@@ -867,12 +914,15 @@ registerExtension({
     if (!ids.create) throw new Error("تعذر تجهيز التعليقات (تحديث الموقع؟)");
     var parentRaw = input && input.parentId ? String(input.parentId).trim() : "";
     var created = await this._nxCall(fullUrl, ids.create, {
-      chapterId: chapterId, parentId: parentRaw || null, body: body, isSpoiler: false
+      chapterId: chapterId, parentId: parentRaw || null, body: body, isSpoiler: false, imageId: imageId
     }, ctx, "فشل نشر التعليق");
     this._nxBustChapter(fullUrl);
     var d = created && created.data ? created.data : created;
     var newId = d && (d.id || d.commentId || d.comment_id);
-    return { ok: true, id: newId ? String(newId) : undefined };
+    var result = { ok: true, id: newId ? String(newId) : undefined };
+    var imgUrl = d && ((d.image && d.image.url) || d.imageUrl);
+    if (imgUrl) result.images = [this._absUrl(String(imgUrl))];
+    return result;
   },
 
   voteComment: async function (chapterUrl, input, ctx) {

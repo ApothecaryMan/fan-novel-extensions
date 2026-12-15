@@ -85,7 +85,7 @@ describe("site:truthnovel (Nexus live)", () => {
     expect(ext.id).toBe("site:truthnovel");
     expect(ext.name).toBe("Arab Novels");
     expect(ext.lang).toBe("ar");
-    expect(ext.version).toBe("2.0.1");
+    expect(ext.version).toBe("2.0.2");
     expect(ext.apiVersion).toBe(2);
     expect(ext.baseUrl).toBe("https://arabnovels.com");
   });
@@ -331,6 +331,91 @@ describe("site:truthnovel (Nexus live)", () => {
     const ids = await fresh._nxActionIds(READ_URL, ctx);
     expect(ids.create).toBe("402e3e18802513f03d977101a81da5de8ccc9f70b0");
     expect(ids.react).toBe("409eb4d6a3f84360160b5bfd76b65146beb3bafd39");
+  });
+
+  it("discovers uploadCommentImageAction in _nxActionIds", async () => {
+    const chunk = 'x.createServerReference)("aaaabbbbccccdddd11",s.callServer,void 0,s.findSourceMapURL,"uploadCommentImageAction")';
+    const fresh = loadExtension("site.truthnovel.js");
+    const ctx = mockCtx({
+      [READ_URL]: ok('<html><head></head><body><script src="/_next/static/chunks/abc123.js"></script></body></html>'),
+      "abc123.js": ok(chunk)
+    });
+    const ids = await fresh._nxActionIds(READ_URL, ctx);
+    expect(ids.uploadImage).toBe("aaaabbbbccccdddd11");
+  });
+
+  it("uploads a comment image as multipart Flight and returns id/url", async () => {
+    const chunk = 'x.createServerReference)("aaaabbbbccccdddd11",s.callServer,void 0,s.findSourceMapURL,"uploadCommentImageAction")';
+    let seen = null;
+    const ctx = mockCtx({
+      [READ_URL]: (url, init) => {
+        if (init && init.method === "POST") {
+          seen = init;
+          return ok('1:{"ok":true,"data":{"id":"img1","url":"/media/x.gif","width":10,"height":20}}');
+        }
+        return ok('<html><body><script src="/_next/static/chunks/abc123.js"></script></body></html>');
+      },
+      "abc123.js": ok(chunk)
+    });
+    const fresh = loadExtension("site.truthnovel.js");
+    const res = await fresh.uploadCommentImage(READ_URL, { base64: "R0lGODlh", mimeType: "image/gif", siteUserId: "u1" }, ctx);
+    expect(res).toEqual({ ok: true, id: "img1", url: "https://arabnovels.com/media/x.gif", width: 10, height: 20 });
+    expect(seen.headers["Next-Action"]).toBe("aaaabbbbccccdddd11");
+    expect(seen.headers["Accept"]).toBe("text/x-component");
+    expect(seen.headers["Origin"]).toBe("https://arabnovels.com");
+    expect(seen.headers["Referer"]).toBe(READ_URL);
+    expect(seen.headers["Content-Type"]).toBeUndefined();
+    expect(seen.multipart).toEqual([
+      { name: "0", value: '["$K1"]' },
+      { name: "1_file", base64: "R0lGODlh", fileName: "image.gif", contentType: "image/gif" }
+    ]);
+  });
+
+  it("maps UNAUTHENTICATED upload responses to auth-expired", async () => {
+    const chunk = 'x.createServerReference)("aaaabbbbccccdddd11",s.callServer,void 0,s.findSourceMapURL,"uploadCommentImageAction")';
+    const ctx = mockCtx({
+      [READ_URL]: (url, init) => {
+        if (init && init.method === "POST") {
+          return ok('1:{"ok":false,"error":{"code":"UNAUTHENTICATED","message":"login required"}}');
+        }
+        return ok('<html><body><script src="/_next/static/chunks/abc123.js"></script></body></html>');
+      },
+      "abc123.js": ok(chunk)
+    });
+    const fresh = loadExtension("site.truthnovel.js");
+    await expect(fresh.uploadCommentImage(READ_URL, { base64: "R0lGODlh", mimeType: "image/gif", siteUserId: "u1" }, ctx))
+      .rejects.toThrow(/truthnovel-auth-expired/);
+  });
+
+  it("refuses image upload without a logged-in user id", async () => {
+    const fresh = loadExtension("site.truthnovel.js");
+    await expect(fresh.uploadCommentImage(READ_URL, { base64: "R0lGODlh", mimeType: "image/gif" }, mockCtx()))
+      .rejects.toThrow(/truthnovel-auth-required/);
+  });
+
+  it("posts with attachmentIds and empty body sending imageId and succeeding", async () => {
+    const chunk = 'createServerReference)("aaabbbcccddd11",s.callServer,void 0,s.findSourceMapURL,"createCommentAction")"'
+      + 'x.createServerReference)("aaaabbbbccccdddd11",s.callServer,void 0,s.findSourceMapURL,"uploadCommentImageAction")';
+    let seen = null;
+    const pageHtml = '<html><body><script>var x={"chapterId":"c1"};</script><script src="/_next/static/chunks/abc123.js"></script></body></html>';
+    const ctx = mockCtx({
+      [READ_URL]: (url, init) => {
+        if (init && init.method === "POST") {
+          seen = init;
+          return ok('0:{"ok":true,"data":{"id":"newImg","image":{"url":"/media/comments/x.gif"}}}');
+        }
+        return ok(pageHtml);
+      },
+      "abc123.js": ok(chunk)
+    });
+    const fresh = loadExtension("site.truthnovel.js");
+    const res = await fresh.postComment(READ_URL, { body: "", attachmentIds: ["img_1"], siteUserId: "u1" }, ctx);
+    expect(res.ok).toBe(true);
+    expect(res.id).toBe("newImg");
+    expect(res.images).toEqual(["https://arabnovels.com/media/comments/x.gif"]);
+    const arg = JSON.parse(String(seen.body))[0];
+    expect(arg.imageId).toBe("img_1");
+    expect(arg.body).toBe("");
   });
 
   it("refuses writes without a logged-in user id", async () => {

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1797357779311,
+  "generatedAt": 1798107337681,
   "extensions": [
     {
       "id": "site:cenele",
@@ -65,10 +65,10 @@
       "id": "site:rewayat",
       "name": "نادي الروايات",
       "lang": "ar",
-      "version": "1.0.7",
+      "version": "1.0.8",
       "apiVersion": 2,
-      "size": 27318,
-      "sha256": "ffb1431f7d971de323bb0091ac6b945a735004759a2456d693b6c555f36da9f4",
+      "size": 27462,
+      "sha256": "0a467e3c1b49b278b2c815c3f0989886b547a1309725abb71977e079ccdf2f69",
       "url": "site.rewayat.js",
       "baseUrl": "https://rewayat.club",
       "icon": "icons/rewayat.png"
@@ -88,10 +88,10 @@
       "id": "site:truthnovel",
       "name": "Arab Novels",
       "lang": "ar",
-      "version": "2.0.2",
+      "version": "2.0.3",
       "apiVersion": 2,
-      "size": 45605,
-      "sha256": "f23f78f4fc5d253d102f7296dc44e04cafd170e483aefcb57630410bbf5b559b",
+      "size": 49967,
+      "sha256": "a39c51bc94bab7682eccf3c8baa35c64a68fb518f5812baae29ae99347241db0",
       "url": "site.truthnovel.js",
       "baseUrl": "https://arabnovels.com",
       "icon": "icons/truthnovel.png"
@@ -121,5 +121,5 @@
       "icon": "icons/wuxiaworld.png"
     }
   ],
-  "signature": "mA4_PY02sHAQog7ZnYa1dJyI8Y1S1lxVgHCVyOGtb_j0jdLtOqSGs-BiYO6v0Gug_DqnnkhblzppJQT4ysXXDw"
+  "signature": "Ddi1D3oA8Os8I3_QR3653C6Ic9GAXgWrIRxV-PEcqrGGKcrv1htuT2uqxOXtNlK6GgFOEyKRJLyyDfCl6WxFBg"
 }

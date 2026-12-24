@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, vi } from "vitest";
 import { loadExtension, mockCtx, ok } from "./helpers.js";
 
 let ext;
@@ -85,7 +85,7 @@ describe("site:truthnovel (Nexus live)", () => {
     expect(ext.id).toBe("site:truthnovel");
     expect(ext.name).toBe("Arab Novels");
     expect(ext.lang).toBe("ar");
-    expect(ext.version).toBe("2.0.2");
+    expect(ext.version).toBe("2.0.3");
     expect(ext.apiVersion).toBe(2);
     expect(ext.baseUrl).toBe("https://arabnovels.com");
   });
@@ -448,26 +448,234 @@ describe("site:truthnovel (Nexus live)", () => {
   });
 
   it("pages through every comment chunk until the cursor ends", async () => {
-    const page1 = CHAPTER_PAGE.replace('chapterId\\":\\"c1', 'chapterId\\":\\"chap9');
     const chunk = 'createServerReference)("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",s.callServer,void 0,s.findSourceMapURL,"listCommentsAction")';
+    const page1 = '0:{"ok":true,"data":{"comments":[{"id":"cm1","parentId":null,"depth":0,"body":"اول","status":"VISIBLE","createdAt":"2026-10-27T14:46:14.335Z","replyCount":0,"reactionCount":2,"reactions":{},"author":{"name":"az_xx"},"replies":[]}],"nextCursor":12,"total":23}}';
     const page2text = '0:{"ok":true,"data":{"comments":[{"id":"cm9","parentId":null,"depth":0,"body":"اخير","status":"VISIBLE","createdAt":"2026-10-27T15:10:00.000Z","replyCount":0,"reactionCount":5,"reactions":{},"author":{"name":"z"},"replies":[]}],"nextCursor":null,"total":23}}';
     const seen = [];
     const ctx = mockCtx({
       [READ_URL]: (url, init) => {
         if (init && init.method === "POST") {
-          seen.push(JSON.parse(String(init.body))[0]);
-          return ok(page2text);
+          const arg = JSON.parse(String(init.body))[0];
+          seen.push(arg);
+          return ok(arg.cursor === 0 ? page1 : page2text);
         }
-        return ok('<html><body><script>var x={\\"chapterId\\":\\"chap9\\"};</script><script src="/_next/static/chunks/pg1.js"></script>' + page1.slice(page1.indexOf("<script>self")) + '</body></html>');
+        return ok('<html><body><script>var x={\\"chapterId\\":\\"chap9\\"};</script><script src="/_next/static/chunks/pg1.js"></script>' + CHAPTER_PAGE.slice(CHAPTER_PAGE.indexOf("<script>self")) + '</body></html>');
       },
       "pg1.js": ok(chunk)
     });
     const fresh = loadExtension("site.truthnovel.js");
     const res = await fresh.getComments(READ_URL, ctx);
     expect(res.count).toBe(23);
-    expect(res.comments.map((c) => c.id)).toEqual(["cm1", "cm2", "cm9"]);
-    expect(res.comments[2].likes).toBe(5);
-    expect(seen[0]).toMatchObject({ chapterId: "chap9", sort: "top" });
+    expect(res.comments.map((c) => c.id)).toEqual(["cm1", "cm9"]);
+    expect(res.comments[1].likes).toBe(5);
+    expect(seen[0]).toMatchObject({ chapterId: "chap9", sort: "newest", cursor: 0 });
+    expect(seen[1].cursor).toBe(12);
+  });
+
+  it("second getComments call within 2 minutes makes one incremental request", async () => {
+    const chunk = 'createServerReference)("cccccccccccccccccccccccccccccccc",s.callServer,void 0,s.findSourceMapURL,"listCommentsAction")';
+    const firstPage = '0:{"ok":true,"data":{"comments":[{"id":"cm1","parentId":null,"body":"اول","createdAt":"2026-10-27T14:46:14.335Z","replyCount":0,"reactionCount":2,"reactions":{},"author":{"name":"az_xx"},"replies":[]}],"nextCursor":null,"total":1}}';
+    const secondPage = '0:{"ok":true,"data":{"comments":[{"id":"cm1","parentId":null,"body":"اول","createdAt":"2026-10-27T14:46:14.335Z","replyCount":0,"reactionCount":7,"reactions":{},"author":{"name":"az_xx"},"replies":[]},{"id":"cm3","parentId":null,"body":"جديد","createdAt":"2026-10-27T15:00:00.000Z","replyCount":0,"reactionCount":0,"reactions":{},"author":{"name":"new"},"replies":[]}],"nextCursor":null,"total":2}}';
+    let posts = 0;
+    const ctx = mockCtx({
+      [READ_URL]: (url, init) => {
+        if (init && init.method === "POST") {
+          posts += 1;
+          return ok(posts === 1 ? firstPage : secondPage);
+        }
+        return ok('<html><body><script>var x={\\"chapterId\\":\\"chap9\\"};</script><script src="/_next/static/chunks/pg1.js"></script>' + CHAPTER_PAGE.slice(CHAPTER_PAGE.indexOf("<script>self")) + '</body></html>');
+      },
+      "pg1.js": ok(chunk)
+    });
+    const fresh = loadExtension("site.truthnovel.js");
+    const first = await fresh.getComments(READ_URL, ctx);
+    expect(first.count).toBe(1);
+    expect(first.comments.map((c) => c.id)).toEqual(["cm1"]);
+    const before = posts;
+    const second = await fresh.getComments(READ_URL, ctx);
+    expect(posts - before).toBe(1);
+    expect(second.count).toBe(2);
+    expect(second.comments.map((c) => c.id)).toEqual(["cm1", "cm3"]);
+    expect(second.comments[0].likes).toBe(7);
+  });
+
+  it("a total change not explained by new ids triggers a full walk", async () => {
+    const chunk = 'createServerReference)("dddddddddddddddddddddddddddddddd",s.callServer,void 0,s.findSourceMapURL,"listCommentsAction")';
+    const beforeReply = '0:{"ok":true,"data":{"comments":[{"id":"cm1","parentId":null,"body":"اول","createdAt":"2026-10-27T14:46:14.335Z","replyCount":0,"reactionCount":2,"reactions":{},"author":{"name":"az_xx"},"replies":[]}],"nextCursor":null,"total":1}}';
+    const totalBumped = '0:{"ok":true,"data":{"comments":[{"id":"cm1","parentId":null,"body":"اول","createdAt":"2026-10-27T14:46:14.335Z","replyCount":1,"reactionCount":2,"reactions":{},"author":{"name":"az_xx"},"replies":[]}],"nextCursor":null,"total":2}}';
+    const withReply = '0:{"ok":true,"data":{"comments":[{"id":"cm1","parentId":null,"body":"اول","createdAt":"2026-10-27T14:46:14.335Z","replyCount":1,"reactionCount":2,"reactions":{},"author":{"name":"az_xx"},"replies":[{"id":"cm1r1","parentId":"cm1","body":"رد جديد","createdAt":"2026-10-27T15:05:00.000Z","replyCount":0,"reactionCount":0,"reactions":{},"author":{"name":"r"},"replies":[]}]}],"nextCursor":null,"total":2}}';
+    const seen = [];
+    const ctx = mockCtx({
+      [READ_URL]: (url, init) => {
+        if (init && init.method === "POST") {
+          const arg = JSON.parse(String(init.body))[0];
+          seen.push(arg);
+          if (seen.length === 1) return ok(beforeReply);
+          if (seen.length === 2) return ok(totalBumped);
+          return ok(withReply);
+        }
+        return ok('<html><body><script>var x={\\"chapterId\\":\\"chap9\\"};</script><script src="/_next/static/chunks/pg1.js"></script>' + CHAPTER_PAGE.slice(CHAPTER_PAGE.indexOf("<script>self")) + '</body></html>');
+      },
+      "pg1.js": ok(chunk)
+    });
+    const fresh = loadExtension("site.truthnovel.js");
+    const first = await fresh.getComments(READ_URL, ctx);
+    expect(first.comments.map((c) => c.id)).toEqual(["cm1"]);
+    const second = await fresh.getComments(READ_URL, ctx);
+    expect(seen.length).toBe(3);
+    expect(seen[1]).toMatchObject({ chapterId: "chap9", sort: "newest", cursor: 0 });
+    expect(seen[2]).toMatchObject({ chapterId: "chap9", sort: "newest", cursor: 0 });
+    expect(second.count).toBe(2);
+    expect(second.comments.map((c) => c.id)).toEqual(["cm1", "cm1r1"]);
+  });
+
+  it("a one-page chapter does a full walk again after 5 seconds", async () => {
+    const chunk = 'createServerReference)("ffffffffffffffffffffffffffffffff",s.callServer,void 0,s.findSourceMapURL,"listCommentsAction")';
+    const page = '0:{"ok":true,"data":{"comments":[{"id":"cm1","parentId":null,"body":"اول","createdAt":"2026-10-27T14:46:14.335Z","replyCount":0,"reactionCount":2,"reactions":{},"author":{"name":"az_xx"},"replies":[]}],"nextCursor":null,"total":1}}';
+    let now = 1700000000000;
+    const spy = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      let posts = 0;
+      const ctx = mockCtx({
+        [READ_URL]: (url, init) => {
+          if (init && init.method === "POST") {
+            posts += 1;
+            return ok(page);
+          }
+          return ok('<html><body><script>var x={\\"chapterId\\":\\"chap9\\"};</script><script src="/_next/static/chunks/pg1.js"></script>' + CHAPTER_PAGE.slice(CHAPTER_PAGE.indexOf("<script>self")) + '</body></html>');
+        },
+        "pg1.js": ok(chunk)
+      });
+      const fresh = loadExtension("site.truthnovel.js");
+      const walkSpy = vi.spyOn(fresh, "_nxFullWalkComments");
+      await fresh.getComments(READ_URL, ctx);
+      expect(walkSpy).toHaveBeenCalledTimes(1);
+      expect(posts).toBe(1);
+      now += 4999;
+      await fresh.getComments(READ_URL, ctx);
+      expect(walkSpy).toHaveBeenCalledTimes(1);
+      expect(posts).toBe(2);
+      now += 1;
+      await fresh.getComments(READ_URL, ctx);
+      expect(walkSpy).toHaveBeenCalledTimes(2);
+      expect(posts).toBe(3);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("a many-page chapter stays incremental after 5 seconds", async () => {
+    const chunk = 'createServerReference)("99999999999999999999999999999999",s.callServer,void 0,s.findSourceMapURL,"listCommentsAction")';
+    const pages = [
+      '0:{"ok":true,"data":{"comments":[{"id":"cm1","parentId":null,"body":"اول","createdAt":"2026-10-27T14:46:14.335Z","replyCount":0,"reactionCount":0,"reactions":{},"author":{"name":"a"},"replies":[]}],"nextCursor":12,"total":3}}',
+      '0:{"ok":true,"data":{"comments":[{"id":"cm2","parentId":null,"body":"ثاني","createdAt":"2026-10-27T14:50:00.000Z","replyCount":0,"reactionCount":0,"reactions":{},"author":{"name":"b"},"replies":[]}],"nextCursor":24,"total":3}}',
+      '0:{"ok":true,"data":{"comments":[{"id":"cm3","parentId":null,"body":"ثالث","createdAt":"2026-10-27T14:55:00.000Z","replyCount":0,"reactionCount":0,"reactions":{},"author":{"name":"c"},"replies":[]}],"nextCursor":null,"total":3}}'
+    ];
+    const incrementalPage = '0:{"ok":true,"data":{"comments":[{"id":"cm1","parentId":null,"body":"اول","createdAt":"2026-10-27T14:46:14.335Z","replyCount":0,"reactionCount":0,"reactions":{},"author":{"name":"a"},"replies":[]},{"id":"cm4","parentId":null,"body":"جديد","createdAt":"2026-10-27T15:00:00.000Z","replyCount":0,"reactionCount":0,"reactions":{},"author":{"name":"d"},"replies":[]}],"nextCursor":null,"total":4}}';
+    let posts = 0;
+    let now = 1700000000000;
+    const spy = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const ctx = mockCtx({
+        [READ_URL]: (url, init) => {
+          if (init && init.method === "POST") {
+            posts += 1;
+            if (posts <= 3) return ok(pages[posts - 1]);
+            return ok(incrementalPage);
+          }
+          return ok('<html><body><script>var x={\\"chapterId\\":\\"chap9\\"};</script><script src="/_next/static/chunks/pg1.js"></script>' + CHAPTER_PAGE.slice(CHAPTER_PAGE.indexOf("<script>self")) + '</body></html>');
+        },
+        "pg1.js": ok(chunk)
+      });
+      const fresh = loadExtension("site.truthnovel.js");
+      const walkSpy = vi.spyOn(fresh, "_nxFullWalkComments");
+      const first = await fresh.getComments(READ_URL, ctx);
+      expect(first.comments.map((c) => c.id)).toEqual(["cm1", "cm2", "cm3"]);
+      expect(walkSpy).toHaveBeenCalledTimes(1);
+      expect(posts).toBe(3);
+      now += 5000;
+      const second = await fresh.getComments(READ_URL, ctx);
+      expect(walkSpy).toHaveBeenCalledTimes(1);
+      expect(posts).toBe(4);
+      expect(second.count).toBe(4);
+      expect(second.comments.map((c) => c.id)).toEqual(["cm1", "cm2", "cm3", "cm4"]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("throws when a refresh with cached state fails", async () => {
+    const chunk = 'createServerReference)("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",s.callServer,void 0,s.findSourceMapURL,"listCommentsAction")';
+    const firstPage = '0:{"ok":true,"data":{"comments":[{"id":"cm1","parentId":null,"body":"اول","createdAt":"2026-10-27T14:46:14.335Z","replyCount":0,"reactionCount":2,"reactions":{},"author":{"name":"az_xx"},"replies":[]}],"nextCursor":null,"total":1}}';
+    let posts = 0;
+    const ctx = mockCtx({
+      [READ_URL]: (url, init) => {
+        if (init && init.method === "POST") {
+          posts += 1;
+          if (posts === 1) return ok(firstPage);
+          return { ok: false, status: 500, text: "" };
+        }
+        return ok('<html><body><script>var x={\\"chapterId\\":\\"chap9\\"};</script><script src="/_next/static/chunks/pg1.js"></script>' + CHAPTER_PAGE.slice(CHAPTER_PAGE.indexOf("<script>self")) + '</body></html>');
+      },
+      "pg1.js": ok(chunk)
+    });
+    const fresh = loadExtension("site.truthnovel.js");
+    await fresh.getComments(READ_URL, ctx);
+    await expect(fresh.getComments(READ_URL, ctx)).rejects.toThrow(/فشل جلب التعليقات/);
+  });
+
+  it("after a post, a failing walk rejects instead of returning the embedded page", async () => {
+    const chunk = 'x.createServerReference)("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",s.callServer,void 0,s.findSourceMapURL,"createCommentAction")'
+      + 'x.createServerReference)("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",s.callServer,void 0,s.findSourceMapURL,"listCommentsAction")';
+    const firstPage = '0:{"ok":true,"data":{"comments":[{"id":"cm1","parentId":null,"body":"اول","createdAt":"2026-10-27T14:46:14.335Z","replyCount":0,"reactionCount":2,"reactions":{},"author":{"name":"az_xx"},"replies":[]}],"nextCursor":null,"total":1}}';
+    let listPosts = 0;
+    const ctx = mockCtx({
+      [READ_URL]: (url, init) => {
+        if (init && init.method === "POST") {
+          const action = init.headers && init.headers["Next-Action"];
+          if (action === "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb") {
+            listPosts += 1;
+            if (listPosts === 1) return ok(firstPage);
+            return { ok: false, status: 500, text: "" };
+          }
+          if (action === "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") {
+            return ok('0:{"ok":true,"id":"new1"}');
+          }
+          return { ok: false, status: 404, text: "" };
+        }
+        return ok('<html><body><script>var x={\\"chapterId\\":\\"chap9\\"};</script><script src="/_next/static/chunks/pg1.js"></script>' + CHAPTER_PAGE.slice(CHAPTER_PAGE.indexOf("<script>self")) + '</body></html>');
+      },
+      "pg1.js": ok(chunk)
+    });
+    const fresh = loadExtension("site.truthnovel.js");
+    const initial = await fresh.getComments(READ_URL, ctx);
+    expect(initial.comments.map((c) => c.id)).toEqual(["cm1"]);
+    const posted = await fresh.postComment(READ_URL, { body: "hi", siteUserId: "u1" }, ctx);
+    expect(posted.ok).toBe(true);
+    await expect(fresh.getComments(READ_URL, ctx)).rejects.toThrow(/فشل جلب التعليقات/);
+  });
+
+  it("reloads HTML older than 10 seconds for the embedded fallback", async () => {
+    const fresh = loadExtension("site.truthnovel.js");
+    let gets = 0;
+    let now = 1700000000000;
+    const spy = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const ctx = mockCtx({
+        [READ_URL]: () => {
+          gets += 1;
+          return ok(CHAPTER_PAGE);
+        }
+      });
+      await fresh.getCommentCount(READ_URL, ctx);
+      expect(gets).toBe(1);
+      now += 11000;
+      const res = await fresh.getComments(READ_URL, ctx);
+      expect(gets).toBe(2);
+      expect(res.count).toBe(23);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("keeps the embedded page when follow-up chunks fail", async () => {

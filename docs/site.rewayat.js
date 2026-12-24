@@ -1,7 +1,7 @@
 // @id site:rewayat
 // @name نادي الروايات
 // @lang ar
-// @version 1.0.7
+// @version 1.0.8
 // @apiVersion 2
 // @baseUrl https://rewayat.club
 
@@ -9,7 +9,7 @@ registerExtension({
   id: 'site:rewayat',
   name: 'نادي الروايات',
   lang: 'ar',
-  version: '1.0.7',
+  version: '1.0.8',
   apiVersion: 2,
   baseUrl: 'https://rewayat.club',
 
@@ -24,6 +24,7 @@ registerExtension({
     [13, 'رعب'], [14, 'حريم']
   ],
   _coralCache: { ttl: 5 * 60 * 1000, cap: 8, map: Object.create(null) },
+  _COMMENTS_TTL_MS: 10 * 1000,
   _chapterCache: { ttl: 5 * 60 * 1000, cap: 4, map: Object.create(null) },
 
   _slugFromUrl: function (url) {
@@ -627,14 +628,15 @@ registerExtension({
     return out;
   },
 
-  _fetchCoralComments: async function (chapterUrl, ctx) {
+  _fetchCoralComments: async function (chapterUrl, ctx, maxAgeMs) {
     var m = this._chapterFromUrl(chapterUrl);
     if (!m) throw new Error('رابط الفصل غير صالح');
     var canonical = this._chapterUrl(m.slug, m.number);
     var cache = this._coralCache;
     var key = canonical;
+    var ttl = (typeof maxAgeMs === 'number' && maxAgeMs >= 0) ? maxAgeMs : cache.ttl;
     var hit = cache.map[key];
-    if (hit && (Date.now() - hit.t) < cache.ttl) return hit.data;
+    if (hit && (Date.now() - hit.t) < ttl) return hit.data;
 
     var vars = this._coralVariables(m.slug, m.number);
     var first = await this._coralPost('AllCommentsTabContainerPaginationQuery', this._CORAL_PAGINATION_QUERY, {
@@ -674,7 +676,7 @@ registerExtension({
 
   getComments: async function (chapterUrl, offset, ctx) {
     if (offset && typeof offset === 'object') { ctx = offset; offset = 0; }
-    var data = await this._fetchCoralComments(chapterUrl, ctx);
+    var data = await this._fetchCoralComments(chapterUrl, ctx, this._COMMENTS_TTL_MS);
     return { count: data.count, comments: data.comments, nextOffset: 0, hasMore: false };
   },
 

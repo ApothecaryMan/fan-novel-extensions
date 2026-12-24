@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, vi } from "vitest";
 import { loadExtension, ok } from "./helpers.js";
 
 let ext;
@@ -305,7 +305,7 @@ describe("site:rewayat extension", () => {
     expect(ext.id).toBe("site:rewayat");
     expect(ext.name).toBe("نادي الروايات");
     expect(ext.lang).toBe("ar");
-    expect(ext.version).toBe("1.0.7");
+    expect(ext.version).toBe("1.0.8");
     expect(ext.apiVersion).toBe(2);
     expect(ext.baseUrl).toBe("https://rewayat.club");
   });
@@ -605,6 +605,73 @@ describe("site:rewayat extension", () => {
     const cnt = await fresh.getCommentCount(CHAPTER_URL, ctx);
     expect(cnt.count).toBe(4);
     expect(gql).toBe(1);
+  });
+
+  it("getComments refetches after 10 seconds while the count peek keeps its 5-minute TTL", async () => {
+    const fresh = loadExtension("site.rewayat.js");
+    let gql = 0;
+    let streams = 0;
+    let now = 1700000000000;
+    const spy = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const ctx = {
+        log: () => {},
+        xFetch: async (url, init) => {
+          const body = JSON.parse((init && init.body) || "{}");
+          if (body.operationName === "StreamQuery") {
+            streams += 1;
+            return ok(CORAL_STREAM);
+          }
+          gql += 1;
+          if (gql === 1) return ok(CORAL_PAGE1);
+          if (gql === 2) return ok(CORAL_PAGE2);
+          return ok(coralPage([{ node: COMMENT_NODE_2 }], null, false));
+        },
+      };
+      await fresh.getComments(CHAPTER_URL, ctx);
+      expect(gql).toBe(2);
+      await fresh.getCommentCount(CHAPTER_URL, ctx);
+      expect(streams).toBe(0);
+      now += 10001;
+      const cachedCount = await fresh.getCommentCount(CHAPTER_URL, ctx);
+      expect(cachedCount.count).toBe(4);
+      expect(streams).toBe(0);
+      const refreshed = await fresh.getComments(CHAPTER_URL, ctx);
+      expect(gql).toBe(3);
+      expect(refreshed.count).toBe(4);
+      expect(refreshed.comments).toHaveLength(1);
+      expect(refreshed.comments[0].id).toBe("c2");
+      const afterCount = await fresh.getCommentCount(CHAPTER_URL, ctx);
+      expect(afterCount.count).toBe(4);
+      expect(streams).toBe(0);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("getComments throws when the refetch after 10 seconds fails", async () => {
+    const fresh = loadExtension("site.rewayat.js");
+    let gql = 0;
+    let fail = false;
+    let now = 1700000000000;
+    const spy = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const ctx = {
+        log: () => {},
+        xFetch: async () => {
+          if (fail) return { ok: false, status: 500, text: "" };
+          gql += 1;
+          if (gql === 1) return ok(CORAL_PAGE1);
+          return ok(CORAL_PAGE2);
+        },
+      };
+      await fresh.getComments(CHAPTER_URL, ctx);
+      now += 10001;
+      fail = true;
+      await expect(fresh.getComments(CHAPTER_URL, ctx)).rejects.toThrow(/فشل جلب التعليقات/);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("getCommentReplies returns the descendants of a comment", async () => {

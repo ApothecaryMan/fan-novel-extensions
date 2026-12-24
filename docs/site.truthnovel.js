@@ -18,7 +18,7 @@
 // @id site:truthnovel
 // @name Arab Novels
 // @lang ar
-// @version 2.0.2
+// @version 2.0.3
 // @apiVersion 2
 // @baseUrl https://arabnovels.com
 
@@ -28,6 +28,12 @@ var _CACHE_MAX_ENTRIES = 40;
 var _CACHE_MAX_BYTES = 12 * 1024 * 1024;
 var _CACHE_BYTES = 0;
 var _inflight = {};
+var _commentStates = {};
+var _COMMENT_STATE_MAX = 8;
+var _COMMENT_INCREMENTAL_TTL_MS = 2 * 60 * 1000;
+var _COMMENT_PAGE_TTL_MS = 5 * 1000;
+var _COMMENT_FALLBACK_HTML_MAX_AGE_MS = 10 * 1000;
+var _COMMENT_WALK_MAX_PAGES = 50;
 
 function _evictCache() {
   var keys = Object.keys(_htmlCache);
@@ -70,6 +76,40 @@ function _fetchCachedPage(url, ctx) {
   });
   _inflight[url] = p;
   return p;
+}
+
+/** Like _fetchCachedPage, but rejects a cached copy older than maxAgeMs. */
+function _fetchRecentPage(url, ctx, maxAgeMs) {
+  var now = Date.now();
+  var hit = _htmlCache[url];
+  if (hit && now - hit.ts <= maxAgeMs) {
+    hit.used = now;
+    return Promise.resolve({ ok: true, status: hit.status || 200, text: hit.text, headers: hit.headers });
+  }
+  if (hit) {
+    _CACHE_BYTES -= hit.text.length;
+    delete _htmlCache[url];
+  }
+  return _fetchCachedPage(url, ctx);
+}
+
+function _commentStateSet(key, state) {
+  state.used = Date.now();
+  _commentStates[key] = state;
+  var keys = Object.keys(_commentStates);
+  while (keys.length > _COMMENT_STATE_MAX) {
+    var oldestKey = null;
+    var oldestUsed = Infinity;
+    for (var i = 0; i < keys.length; i++) {
+      var e = _commentStates[keys[i]];
+      if (!e) continue;
+      var used = e.used || 0;
+      if (used < oldestUsed) { oldestUsed = used; oldestKey = keys[i]; }
+    }
+    if (!oldestKey) break;
+    delete _commentStates[oldestKey];
+    keys = Object.keys(_commentStates);
+  }
 }
 
 /** Unescape a JS-string-escaped payload (RSC flight data). */
@@ -140,7 +180,7 @@ registerExtension({
   id: "site:truthnovel",
   name: "Arab Novels",
   lang: "ar",
-  version: "2.0.2",
+  version: "2.0.3",
   apiVersion: 2,
   baseUrl: "https://arabnovels.com",
 
@@ -551,10 +591,49 @@ registerExtension({
   },
 
 
-  getComments: async function (chapterUrl, ctx) {
-    var fullUrl = this._absUrl(chapterUrl);
-    var res = await _fetchCachedPage(fullUrl, ctx);
-    if (!res.ok) throw new Error("فشل جلب تعليقات الفصل: " + res.status);
+  _nxCommentsResult: function (state) {
+    var list = [];
+    var ids = Object.keys(state.byId);
+    for (var i = 0; i < ids.length; i++) list.push(state.byId[ids[i]]);
+    list.sort(function (a, b) { return a.createdAt - b.createdAt; });
+    var total = state.total;
+    if (!total) total = list.length;
+    return { count: total, comments: list };
+  },
+
+  _nxFullWalkComments: async function (fullUrl, chapterId, listId, ctx) {
+    var byId = Object.create(null);
+    var total = 0;
+    var hasTotal = false;
+    var cursor = 0;
+    var guard = 0;
+    var pages = 0;
+    while (guard++ < _COMMENT_WALK_MAX_PAGES) {
+      var pr = await this._nxCall(fullUrl, listId, {
+        chapterId: chapterId, sort: "newest", cursor: cursor
+      }, ctx, "فشل جلب التعليقات");
+      var pd = (pr && pr.data) ? pr.data : null;
+      if (!pd || !Array.isArray(pd.comments)) throw new Error("فشل جلب التعليقات");
+      pages += 1;
+      var flat = this._flattenInitial(pd.comments, fullUrl, []);
+      for (var i = 0; i < flat.length; i++) {
+        byId[String(flat[i].id)] = flat[i];
+      }
+      if (typeof pd.total === "number" && pd.total >= 0) {
+        total = pd.total;
+        hasTotal = true;
+      }
+      var next = (typeof pd.nextCursor === "undefined") ? null : pd.nextCursor;
+      if (next === null) break;
+      cursor = next;
+    }
+    if (!hasTotal) total = Object.keys(byId).length;
+    return { byId: byId, total: total, lastFullAt: Date.now(), pages: pages };
+  },
+
+  _nxFallbackComments: async function (fullUrl, ctx) {
+    var res = await _fetchRecentPage(fullUrl, ctx, _COMMENT_FALLBACK_HTML_MAX_AGE_MS);
+    if (!res || !res.ok) throw new Error("فشل جلب تعليقات الفصل: " + (res ? res.status : "network"));
     var html = res.text || "";
     var raw = _extractObject(html, "initialPage");
     if (!raw) return { count: 0, comments: [] };
@@ -562,38 +641,73 @@ registerExtension({
     try { page = JSON.parse(raw); } catch (e) { return { count: 0, comments: [] }; }
     var flat = this._flattenInitial(page.comments, fullUrl, []);
     var total = (typeof page.total === "number" && page.total >= 0) ? page.total : flat.length;
-    // The embedded page is only the first chunk (nextCursor != null means
-    // more). Follow the cursor chain exactly like the site client does:
-    // same chapterId, same "top" sort, until nextCursor comes back null.
-    // Any failure keeps the embedded page instead of failing the drawer.
-    try {
-      var chapterId = this._nxChapterId(html);
-      var ids = null;
-      try { ids = await this._nxActionIds(fullUrl, ctx); } catch (e) { ids = null; }
-      var cursor = (page && typeof page.nextCursor !== "undefined") ? page.nextCursor : null;
-      if (chapterId && ids && ids.list && cursor !== null) {
-        var guard = 0;
-        while (cursor !== null && guard++ < 50) {
-          var pr = await this._nxCall(fullUrl, ids.list,
-            { chapterId: chapterId, sort: "top", cursor: cursor }, ctx, "فشل جلب باقي التعليقات");
-          var pd = (pr && pr.data) ? pr.data : {};
-          this._flattenInitial(pd.comments || [], fullUrl, flat);
-          if (typeof pd.total === "number" && pd.total >= 0) total = pd.total;
-          cursor = (typeof pd.nextCursor === "undefined") ? null : pd.nextCursor;
-        }
-      }
-    } catch (e) { /* keep the embedded page */ }
     var seenIds = {};
     var dedup = [];
-    for (var di = 0; di < flat.length; di++) {
-      var cid = String(flat[di].id);
+    for (var i = 0; i < flat.length; i++) {
+      var cid = String(flat[i].id);
       if (seenIds[cid]) continue;
       seenIds[cid] = true;
-      dedup.push(flat[di]);
+      dedup.push(flat[i]);
     }
     dedup.sort(function (a, b) { return a.createdAt - b.createdAt; });
     if (!total) total = dedup.length;
     return { count: total, comments: dedup };
+  },
+
+  getComments: async function (chapterUrl, ctx) {
+    var fullUrl = this._absUrl(chapterUrl);
+    var key = this._normKey(fullUrl);
+    var state = _commentStates[key] || null;
+    var res = await _fetchCachedPage(fullUrl, ctx);
+    if (!res || !res.ok) throw new Error("فشل جلب تعليقات الفصل: " + (res ? res.status : "network"));
+    var html = res.text || "";
+    var chapterId = this._nxChapterId(html);
+    var ids = null;
+    try { ids = await this._nxActionIds(fullUrl, ctx); } catch (e) { ids = null; }
+    var canList = !!(chapterId && ids && ids.list);
+
+    if (state) {
+      if (!canList) throw new Error("فشل تحديث التعليقات");
+      var now = Date.now();
+      var pages = (typeof state.pages === "number" && state.pages > 0) ? state.pages : 1;
+      var windowMs = Math.min(_COMMENT_INCREMENTAL_TTL_MS, pages * _COMMENT_PAGE_TTL_MS);
+      if (now - (state.lastFullAt || 0) < windowMs) {
+        var pr = await this._nxCall(fullUrl, ids.list,
+          { chapterId: chapterId, sort: "newest", cursor: 0 }, ctx, "فشل جلب التعليقات");
+        var pd = (pr && pr.data) ? pr.data : null;
+        if (!pd || !Array.isArray(pd.comments)) throw new Error("فشل جلب التعليقات");
+        var incoming = this._flattenInitial(pd.comments, fullUrl, []);
+        var seenIn = Object.create(null);
+        var added = 0;
+        var clean = [];
+        for (var ii = 0; ii < incoming.length; ii++) {
+          var iid = String(incoming[ii].id);
+          if (seenIn[iid]) continue;
+          seenIn[iid] = true;
+          clean.push(incoming[ii]);
+          if (!state.byId[iid]) added++;
+        }
+        var newTotal = (typeof pd.total === "number" && pd.total >= 0) ? pd.total : state.total;
+        if (newTotal === state.total + added) {
+          for (var mi = 0; mi < clean.length; mi++) state.byId[String(clean[mi].id)] = clean[mi];
+          state.total = newTotal;
+          state.used = Date.now();
+          return this._nxCommentsResult(state);
+        }
+      }
+      var freshState = await this._nxFullWalkComments(fullUrl, chapterId, ids.list, ctx);
+      _commentStateSet(key, freshState);
+      return this._nxCommentsResult(freshState);
+    }
+
+    if (canList) {
+      try {
+        var firstState = await this._nxFullWalkComments(fullUrl, chapterId, ids.list, ctx);
+        _commentStateSet(key, firstState);
+        return this._nxCommentsResult(firstState);
+      } catch (e) { /* fall back to embedded page below */ }
+    }
+    return this._nxFallbackComments(fullUrl, ctx);
   },
 
   getCommentCount: async function (chapterUrl, ctx) {
@@ -898,6 +1012,11 @@ registerExtension({
     }
   },
 
+  _nxDropComments: function (readUrl) {
+    var state = _commentStates[this._normKey(readUrl)];
+    if (state) state.lastFullAt = 0;
+  },
+
   postComment: async function (chapterUrl, input, ctx) {
     this._nxSiteUserId(input);
     var attIds = (input && Array.isArray(input.attachmentIds)) ? input.attachmentIds.filter(Boolean) : [];
@@ -917,6 +1036,7 @@ registerExtension({
       chapterId: chapterId, parentId: parentRaw || null, body: body, isSpoiler: false, imageId: imageId
     }, ctx, "فشل نشر التعليق");
     this._nxBustChapter(fullUrl);
+    this._nxDropComments(fullUrl);
     var d = created && created.data ? created.data : created;
     var newId = d && (d.id || d.commentId || d.comment_id);
     var result = { ok: true, id: newId ? String(newId) : undefined };
@@ -935,6 +1055,7 @@ registerExtension({
     var ids = await this._nxActionIds(fullUrl, ctx);
     if (!ids.react) throw new Error("تعذر تجهيز التصويت (تحديث الموقع؟)");
     var out = await this._nxCall(fullUrl, ids.react, { commentId: cid, type: "LIKE" }, ctx, "فشل التصويت");
+    this._nxDropComments(fullUrl);
     var d = out && out.data ? out.data : out;
     var likes = undefined;
     if (d) {

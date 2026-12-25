@@ -1035,7 +1035,6 @@ registerExtension({
     var created = await this._nxCall(fullUrl, ids.create, {
       chapterId: chapterId, parentId: parentRaw || null, body: body, isSpoiler: false, imageId: imageId
     }, ctx, "فشل نشر التعليق");
-    this._nxBustChapter(fullUrl);
     this._nxDropComments(fullUrl);
     var d = created && created.data ? created.data : created;
     var newId = d && (d.id || d.commentId || d.comment_id);
@@ -1068,7 +1067,7 @@ registerExtension({
     else if (d && typeof d.myReaction !== "undefined") liked = !!d.myReaction;
     if (typeof likes !== "number") {
       try {
-        this._nxBustChapter(fullUrl);
+        this._nxDropComments(fullUrl);
         var fresh = await this.getComments(fullUrl, ctx);
         for (var i = 0; i < fresh.comments.length; i++) {
           if (String(fresh.comments[i].id) === String(cid)) { likes = fresh.comments[i].likes; break; }

@@ -85,7 +85,7 @@ describe("site:truthnovel (Nexus live)", () => {
     expect(ext.id).toBe("site:truthnovel");
     expect(ext.name).toBe("Arab Novels");
     expect(ext.lang).toBe("ar");
-    expect(ext.version).toBe("2.0.10");
+    expect(ext.version).toBe("2.0.11");
     expect(ext.apiVersion).toBe(2);
     expect(ext.baseUrl).toBe("https://arabnovels.com");
   });
@@ -194,6 +194,28 @@ describe("site:truthnovel (Nexus live)", () => {
     expect(content).toContain("https://discord.gg/EKYC4vmYsY");
     expect(content).not.toContain("نهاية الفصل");
     expect(content).not.toContain("100%");
+  });
+
+  it("reports a comment via reportCommentAction with reason and optional details", async () => {
+    const chunk = 'x.createServerReference)("1122334455667788aa",s.callServer,void 0,s.findSourceMapURL,"reportCommentAction")';
+    let sentBody = null;
+    let sentAction = null;
+    const ctx = mockCtx({
+      [READ_URL]: (url, init) => {
+        if (init && init.method === "POST") {
+          sentAction = init.headers["Next-Action"];
+          sentBody = JSON.parse(init.body);
+          return ok('1:{"ok":true}');
+        }
+        return ok('<html><body><script src="/_next/static/chunks/rep1.js"></script></body></html>');
+      },
+      "rep1.js": ok(chunk),
+    });
+    const fresh = loadExtension("site.truthnovel.js");
+    const res = await fresh.reportComment(READ_URL, { commentId: "c123", reason: "SPOILER", details: "بدون تنبيه", siteUserId: "u1" }, ctx);
+    expect(res).toEqual({ ok: true, id: "c123", reported: true });
+    expect(sentAction).toBe("1122334455667788aa");
+    expect(sentBody).toEqual([{ commentId: "c123", reason: "SPOILER", details: "بدون تنبيه" }]);
   });
 
   it("reads author comments from the /u/ profile page", async () => {

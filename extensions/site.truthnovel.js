@@ -18,7 +18,7 @@
 // @id site:truthnovel
 // @name Arab Novels
 // @lang ar
-// @version 2.0.10
+// @version 2.0.11
 // @apiVersion 2
 // @baseUrl https://arabnovels.com
 
@@ -180,7 +180,7 @@ registerExtension({
   id: "site:truthnovel",
   name: "Arab Novels",
   lang: "ar",
-  version: "2.0.10",
+  version: "2.0.11",
   apiVersion: 2,
   baseUrl: "https://arabnovels.com",
 
@@ -958,7 +958,8 @@ registerExtension({
       "uploadCommentImageAction",
       "editCommentAction",
       "deleteCommentAction",
-      "discardCommentImageAction"
+      "discardCommentImageAction",
+      "reportCommentAction"
     ];
     for (var t = 0; t < texts.length; t++) {
       var txt = texts[t];
@@ -970,7 +971,8 @@ registerExtension({
       }
       if (found.createCommentAction && found.reactAction && found.listCommentsAction &&
           found.uploadCommentImageAction && found.editCommentAction &&
-          found.deleteCommentAction && found.discardCommentImageAction) break;
+          found.deleteCommentAction && found.discardCommentImageAction &&
+          found.reportCommentAction) break;
     }
     var ids = {
       create: found.createCommentAction || "",
@@ -979,7 +981,8 @@ registerExtension({
       uploadImage: found.uploadCommentImageAction || "",
       edit: found.editCommentAction || "",
       delete: found.deleteCommentAction || "",
-      discardImage: found.discardCommentImageAction || ""
+      discardImage: found.discardCommentImageAction || "",
+      report: found.reportCommentAction || ""
     };
     self._nxActionCache = ids;
     return ids;
@@ -1303,6 +1306,23 @@ registerExtension({
       state.used = Date.now();
     }
     return { ok: true, id: cid, deleted: true };
+  },
+
+  reportComment: async function (chapterUrl, input, ctx) {
+    this._nxSiteUserId(input);
+    var cid = input && input.commentId ? String(input.commentId).trim() : "";
+    if (!cid) throw new Error("تعذر تحديد التعليق");
+    var reason = input && input.reason ? String(input.reason).trim().toUpperCase() : "";
+    var allowed = ["SPAM", "ABUSE", "HARASSMENT", "SPOILER", "OTHER"];
+    if (allowed.indexOf(reason) === -1) throw new Error("اختر سبب البلاغ");
+    var details = (input && typeof input.details === "string") ? input.details.trim() : "";
+    var fullUrl = this._absUrl(chapterUrl);
+    var ids = await this._nxActionIds(fullUrl, ctx);
+    if (!ids.report) throw new Error("تعذر إرسال البلاغ (تحديث الموقع؟)");
+    var payload = { commentId: cid, reason: reason };
+    if (details) payload.details = details;
+    await this._nxCall(fullUrl, ids.report, payload, ctx, "فشل إرسال البلاغ");
+    return { ok: true, id: cid, reported: true };
   },
 
   _parseCatalogCards: function (html) {

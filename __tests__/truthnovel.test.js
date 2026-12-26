@@ -85,7 +85,7 @@ describe("site:truthnovel (Nexus live)", () => {
     expect(ext.id).toBe("site:truthnovel");
     expect(ext.name).toBe("Arab Novels");
     expect(ext.lang).toBe("ar");
-    expect(ext.version).toBe("2.0.8");
+    expect(ext.version).toBe("2.0.9");
     expect(ext.apiVersion).toBe(2);
     expect(ext.baseUrl).toBe("https://arabnovels.com");
   });
@@ -181,6 +181,19 @@ describe("site:truthnovel (Nexus live)", () => {
     expect(await fresh.getCommentCount(READ_URL, ctx)).toEqual({ count: 23 });
     expect(await fresh.getCommentCount(READ_URL, ctx)).toEqual({ count: 23 });
     expect(hits).toBe(1);
+  });
+
+  it("strips end-of-chapter footer and preserves links in chapter body", async () => {
+    const html = `<html><head><title>الفصل 1</title></head><body>
+      <div id="chapter-body"><p>فقرة أولى</p><p><a href="https://discord.gg/EKYC4vmYsY">https://discord.gg/EKYC4vmYsY</a></p></div>
+      <footer><p>❖ نهاية الفصل ❖</p><p>الفصل السابق · 2639 · 100%</p></footer>
+      <section id="comments"></section></body></html>`;
+    const fresh = loadExtension("site.truthnovel.js");
+    const content = await fresh.parseChapterContent(READ_URL, mockCtx({ [READ_URL]: ok(html) }));
+    expect(content).toContain("فقرة أولى");
+    expect(content).toContain("https://discord.gg/EKYC4vmYsY");
+    expect(content).not.toContain("نهاية الفصل");
+    expect(content).not.toContain("100%");
   });
 
   it("reads author comments from the /u/ profile page", async () => {

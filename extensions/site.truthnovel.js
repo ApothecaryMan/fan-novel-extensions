@@ -18,7 +18,7 @@
 // @id site:truthnovel
 // @name Arab Novels
 // @lang ar
-// @version 2.0.8
+// @version 2.0.9
 // @apiVersion 2
 // @baseUrl https://arabnovels.com
 
@@ -180,7 +180,7 @@ registerExtension({
   id: "site:truthnovel",
   name: "Arab Novels",
   lang: "ar",
-  version: "2.0.8",
+  version: "2.0.9",
   apiVersion: 2,
   baseUrl: "https://arabnovels.com",
 
@@ -514,9 +514,13 @@ registerExtension({
     start = html.indexOf(">", start);
     if (start === -1) return null;
     start += 1;
-    var end = html.indexOf('id="comments"', start);
-    if (end === -1) end = html.indexOf("نهاية الفصل", start);
-    if (end === -1) end = Math.min(start + 500000, html.length);
+    var end = html.length;
+    var markers = ['id="comments"', "❖ نهاية الفصل", "نهاية الفصل", "<footer"];
+    for (var mi = 0; mi < markers.length; mi++) {
+      var idx = html.indexOf(markers[mi], start);
+      if (idx !== -1 && idx < end) end = idx;
+    }
+    if (end === html.length) end = Math.min(start + 500000, html.length);
     var block = html.slice(start, end);
     block = block
       .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, "")
@@ -527,8 +531,8 @@ registerExtension({
     while ((pm = pRegex.exec(block)) !== null) {
       var text = this._decodeEntities(this._stripTags(pm[1])).trim();
       if (!text) continue;
-      text = text.replace(/https?:\/\/\S+/g, " ").replace(/[ \t ]{2,}/g, " ");
-      text = text.replace(/[[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]]/g, "").trim();
+      text = text.replace(/[ \t\u00A0]{2,}/g, " ");
+      text = text.replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, "").trim();
       if (text) paragraphs.push(text);
     }
     return paragraphs.length ? paragraphs.join("\n\n") : null;

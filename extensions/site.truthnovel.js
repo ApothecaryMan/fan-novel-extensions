@@ -18,7 +18,7 @@
 // @id site:truthnovel
 // @name Arab Novels
 // @lang ar
-// @version 2.0.5
+// @version 2.0.6
 // @apiVersion 2
 // @baseUrl https://arabnovels.com
 
@@ -180,7 +180,7 @@ registerExtension({
   id: "site:truthnovel",
   name: "Arab Novels",
   lang: "ar",
-  version: "2.0.5",
+  version: "2.0.6",
   apiVersion: 2,
   baseUrl: "https://arabnovels.com",
 
@@ -578,6 +578,10 @@ registerExtension({
       // The login handle behind the display name: the profile history page
       // addresses /u/<username>, and the two differ for stylized names.
       if (n.author && n.author.username) entry.authorUsername = String(n.author.username);
+      if (n.author && n.author.id) entry.authorId = String(n.author.id);
+      if (typeof n.edited === "boolean") entry.isEdited = n.edited;
+      if (typeof n.canEdit === "boolean") entry.canEdit = n.canEdit;
+      if (typeof n.canDelete === "boolean") entry.canDelete = n.canDelete;
       // Comment attachments arrive inline as {url,width,height} (null when
       // none); the host caps the strip at four, one is all the site sends.
       if (n.image && n.image.url) entry.images = [this._absUrl(String(n.image.url))];
@@ -943,7 +947,15 @@ registerExtension({
         function () { return ""; });
     }));
     var found = {};
-    var names = ["createCommentAction", "reactAction", "listCommentsAction", "uploadCommentImageAction"];
+    var names = [
+      "createCommentAction",
+      "reactAction",
+      "listCommentsAction",
+      "uploadCommentImageAction",
+      "editCommentAction",
+      "deleteCommentAction",
+      "discardCommentImageAction"
+    ];
     for (var t = 0; t < texts.length; t++) {
       var txt = texts[t];
       if (!txt || txt.indexOf("createServerReference") === -1) continue;
@@ -952,9 +964,19 @@ registerExtension({
         var am = txt.match(new RegExp("createServerReference\\)?\\(\"([0-9a-f]{10,})\"[^)]*\"" + names[i] + "\""));
         if (am) found[names[i]] = am[1];
       }
-      if (found.createCommentAction && found.reactAction && found.listCommentsAction && found.uploadCommentImageAction) break;
+      if (found.createCommentAction && found.reactAction && found.listCommentsAction &&
+          found.uploadCommentImageAction && found.editCommentAction &&
+          found.deleteCommentAction && found.discardCommentImageAction) break;
     }
-    var ids = { create: found.createCommentAction || "", react: found.reactAction || "", list: found.listCommentsAction || "", uploadImage: found.uploadCommentImageAction || "" };
+    var ids = {
+      create: found.createCommentAction || "",
+      react: found.reactAction || "",
+      list: found.listCommentsAction || "",
+      uploadImage: found.uploadCommentImageAction || "",
+      edit: found.editCommentAction || "",
+      delete: found.deleteCommentAction || "",
+      discardImage: found.discardCommentImageAction || ""
+    };
     self._nxActionCache = ids;
     return ids;
   },
@@ -1238,6 +1260,60 @@ registerExtension({
 
   getCommentVotes: async function (chapterUrl, commentIds, ctx) {
     return { ok: true, counts: {}, images: {} };
+  },
+
+  editComment: async function (chapterUrl, input, ctx) {
+    this._nxSiteUserId(input);
+    var cid = input && input.commentId ? String(input.commentId).trim() : "";
+    if (!cid) throw new Error("تعذر تحديد التعليق");
+    var body = (input && typeof input.body === "string") ? input.body.trim() : "";
+    var removeImage = !!(input && input.removeImage);
+    var imageId = (input && input.imageId) ? String(input.imageId).trim() : "";
+    if (!body && !imageId) throw new Error("نص التعليق فارغ");
+    var fullUrl = this._absUrl(chapterUrl);
+    var ids = await this._nxActionIds(fullUrl, ctx);
+    if (!ids.edit) throw new Error("تعذر تعديل التعليق (تحديث الموقع؟)");
+    if (removeImage && input.discardImageId && ids.discardImage) {
+      try {
+        await this._nxCall(fullUrl, ids.discardImage, String(input.discardImageId), ctx, "فشل حذف الصورة");
+      } catch (e) { /* best-effort discard */ }
+    }
+    var payload = { commentId: cid, body: body, isSpoiler: false };
+    if (imageId) payload.imageId = imageId;
+    else if (removeImage) payload.imageId = null;
+    var out = await this._nxCall(fullUrl, ids.edit, payload, ctx, "فشل تعديل التعليق");
+    var d = out && out.data ? out.data : out;
+    var state = _commentStates[this._normKey(fullUrl)];
+    var cached = (state && state.byId && state.byId[cid]) ? state.byId[cid] : null;
+    var imgUrl = d && ((d.image && d.image.url) || d.imageUrl);
+    var nextImages = imgUrl
+      ? [this._absUrl(String(imgUrl))]
+      : (removeImage ? [] : (cached && Array.isArray(cached.images) ? cached.images : []));
+    var nextBody = (d && typeof d.body === "string") ? d.body : body;
+    if (cached) {
+      cached.body = nextBody;
+      cached.isEdited = true;
+      cached.images = nextImages;
+      state.used = Date.now();
+    }
+    return { ok: true, id: cid, body: nextBody, isEdited: true, images: nextImages };
+  },
+
+  deleteComment: async function (chapterUrl, input, ctx) {
+    this._nxSiteUserId(input);
+    var cid = input && input.commentId ? String(input.commentId).trim() : "";
+    if (!cid) throw new Error("تعذر تحديد التعليق");
+    var fullUrl = this._absUrl(chapterUrl);
+    var ids = await this._nxActionIds(fullUrl, ctx);
+    if (!ids.delete) throw new Error("تعذر حذف التعليق (تحديث الموقع؟)");
+    await this._nxCall(fullUrl, ids.delete, cid, ctx, "فشل حذف التعليق");
+    var state = _commentStates[this._normKey(fullUrl)];
+    if (state && state.byId && state.byId[cid]) {
+      delete state.byId[cid];
+      if (typeof state.total === "number" && state.total > 0) state.total -= 1;
+      state.used = Date.now();
+    }
+    return { ok: true, id: cid, deleted: true };
   },
 
   _parseCatalogCards: function (html) {

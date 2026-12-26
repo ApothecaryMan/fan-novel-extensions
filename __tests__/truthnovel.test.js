@@ -85,7 +85,7 @@ describe("site:truthnovel (Nexus live)", () => {
     expect(ext.id).toBe("site:truthnovel");
     expect(ext.name).toBe("Arab Novels");
     expect(ext.lang).toBe("ar");
-    expect(ext.version).toBe("2.0.5");
+    expect(ext.version).toBe("2.0.6");
     expect(ext.apiVersion).toBe(2);
     expect(ext.baseUrl).toBe("https://arabnovels.com");
   });
@@ -778,6 +778,48 @@ describe("site:truthnovel (Nexus live)", () => {
     const voteRes = await fresh.voteComment(READ_URL, { commentId: "cm1", vote: 1, siteUserId: "u1" }, ctx);
     expect(voteRes).toEqual({ ok: true, likes: 3, liked: false });
     expect(listCalls).toBe(1);
+  });
+
+  it("discovers edit/delete actions, edits text/images in-place, and deletes from cache", async () => {
+    const chunk = 'x.createServerReference)("11111111111111111111111111111111",s.callServer,void 0,s.findSourceMapURL,"listCommentsAction")'
+      + 'x.createServerReference)("33333333333333333333333333333333",s.callServer,void 0,s.findSourceMapURL,"editCommentAction")'
+      + 'x.createServerReference)("44444444444444444444444444444444",s.callServer,void 0,s.findSourceMapURL,"deleteCommentAction")'
+      + 'x.createServerReference)("55555555555555555555555555555555",s.callServer,void 0,s.findSourceMapURL,"discardCommentImageAction")';
+    const page = '0:{"ok":true,"data":{"comments":[{"id":"cm1","parentId":null,"body":"قديم","edited":false,"canEdit":true,"canDelete":true,"createdAt":"2026-10-27T14:46:14.335Z","replyCount":0,"reactionCount":1,"reactions":{"LIKE":1},"author":{"id":"u1","name":"a"},"image":{"url":"/media/comments/a.webp"},"replies":[]}],"nextCursor":null,"total":1}}';
+    let lastEditBody = null;
+    let lastDeleteBody = null;
+    const ctx = mockCtx({
+      [READ_URL]: (url, init) => {
+        if (init && init.method === "POST") {
+          const action = init.headers && init.headers["Next-Action"];
+          if (action === "11111111111111111111111111111111") return ok(page);
+          if (action === "33333333333333333333333333333333") {
+            lastEditBody = JSON.parse(init.body);
+            return ok('0:{"ok":true,"data":{"id":"cm1","body":"معدل"}}');
+          }
+          if (action === "44444444444444444444444444444444") {
+            lastDeleteBody = JSON.parse(init.body);
+            return ok('0:{"ok":true}');
+          }
+        }
+        return ok('<html><body><script>var x={\\"chapterId\\":\\"chap_ed\\"};</script><script src="/_next/static/chunks/ed1.js"></script></body></html>');
+      },
+      "ed1.js": ok(chunk)
+    });
+    const fresh = loadExtension("site.truthnovel.js");
+    const first = await fresh.getComments(READ_URL, ctx);
+    expect(first.comments[0].authorId).toBe("u1");
+    expect(first.comments[0].canEdit).toBe(true);
+    expect(first.comments[0].canDelete).toBe(true);
+    expect(first.comments[0].isEdited).toBe(false);
+
+    const edited = await fresh.editComment(READ_URL, { commentId: "cm1", body: "معدل", removeImage: true, siteUserId: "u1" }, ctx);
+    expect(edited).toEqual({ ok: true, id: "cm1", body: "معدل", isEdited: true, images: [] });
+    expect(lastEditBody).toEqual([{ commentId: "cm1", body: "معدل", isSpoiler: false, imageId: null }]);
+
+    const deleted = await fresh.deleteComment(READ_URL, { commentId: "cm1", siteUserId: "u1" }, ctx);
+    expect(deleted).toEqual({ ok: true, id: "cm1", deleted: true });
+    expect(lastDeleteBody).toEqual(["cm1"]);
   });
 
   it("decodes entities", async () => {

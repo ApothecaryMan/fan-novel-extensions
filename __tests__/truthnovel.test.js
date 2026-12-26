@@ -85,7 +85,7 @@ describe("site:truthnovel (Nexus live)", () => {
     expect(ext.id).toBe("site:truthnovel");
     expect(ext.name).toBe("Arab Novels");
     expect(ext.lang).toBe("ar");
-    expect(ext.version).toBe("2.0.7");
+    expect(ext.version).toBe("2.0.8");
     expect(ext.apiVersion).toBe(2);
     expect(ext.baseUrl).toBe("https://arabnovels.com");
   });
@@ -366,8 +366,8 @@ describe("site:truthnovel (Nexus live)", () => {
     expect(seen.headers["Referer"]).toBe(READ_URL);
     expect(seen.headers["Content-Type"]).toBeUndefined();
     expect(seen.multipart).toEqual([
-      { name: "0", value: '["$K1"]' },
-      { name: "1_file", base64: "R0lGODlh", fileName: "image.gif", contentType: "image/gif" }
+      { name: "_1_file", base64: "R0lGODlh", fileName: "image.gif", contentType: "image/gif" },
+      { name: "0", value: '["$K1"]' }
     ]);
   });
 

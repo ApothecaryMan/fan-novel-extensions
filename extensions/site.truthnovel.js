@@ -18,7 +18,7 @@
 // @id site:truthnovel
 // @name Arab Novels
 // @lang ar
-// @version 2.0.7
+// @version 2.0.8
 // @apiVersion 2
 // @baseUrl https://arabnovels.com
 
@@ -180,7 +180,7 @@ registerExtension({
   id: "site:truthnovel",
   name: "Arab Novels",
   lang: "ar",
-  version: "2.0.7",
+  version: "2.0.8",
   apiVersion: 2,
   baseUrl: "https://arabnovels.com",
 
@@ -1145,7 +1145,7 @@ registerExtension({
     var res = await ctx.xFetch(fullUrl, {
       method: "POST",
       headers: { "Next-Action": ids.uploadImage, "Accept": "text/x-component", "Origin": "https://arabnovels.com", "Referer": fullUrl },
-      multipart: [{ name: "0", value: '["$K1"]' }, { name: "1_file", base64: String(input.base64), fileName: fileName, contentType: mimeType }]
+      multipart: [{ name: "_1_file", base64: String(input.base64), fileName: fileName, contentType: mimeType }, { name: "0", value: '["$K1"]' }]
     });
     if (!res) throw new Error(label + ": network");
     var parsed = this._parseFlightEnvelope(res.text || "");

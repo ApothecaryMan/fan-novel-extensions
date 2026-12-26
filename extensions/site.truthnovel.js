@@ -18,7 +18,7 @@
 // @id site:truthnovel
 // @name Arab Novels
 // @lang ar
-// @version 2.0.6
+// @version 2.0.7
 // @apiVersion 2
 // @baseUrl https://arabnovels.com
 
@@ -180,7 +180,7 @@ registerExtension({
   id: "site:truthnovel",
   name: "Arab Novels",
   lang: "ar",
-  version: "2.0.6",
+  version: "2.0.7",
   apiVersion: 2,
   baseUrl: "https://arabnovels.com",
 
@@ -1001,7 +1001,7 @@ registerExtension({
 
   _nxAuthError: function (res, parsed, label) {
     var code = parsed && parsed.error && parsed.error.code;
-    if (code === "UNAUTHENTICATED" || res.status === 401 || res.status === 403) {
+    if (code === "UNAUTHENTICATED" || res.status === 401) {
       throw new Error("truthnovel-auth-expired: انتهت الجلسة، سجّل الدخول مجددا");
     }
     var msg = (parsed && parsed.error && parsed.error.message) || (label + ": " + res.status);
@@ -1148,22 +1148,7 @@ registerExtension({
       multipart: [{ name: "0", value: '["$K1"]' }, { name: "1_file", base64: String(input.base64), fileName: fileName, contentType: mimeType }]
     });
     if (!res) throw new Error(label + ": network");
-    var parsed = null;
-    var fallback = null;
-    var text = res.text || "";
-    var lines = text.split("\n");
-    for (var i = 0; i < lines.length; i++) {
-      var ln = lines[i].replace(/^[0-9a-zA-Z]+:/, "");
-      if (ln.charAt(0) !== "{" && ln.charAt(0) !== "[") continue;
-      try {
-        var cand = JSON.parse(ln);
-        if (!cand || typeof cand !== "object") continue;
-        if (typeof cand.ok !== "undefined" || cand.error || typeof cand.success !== "undefined") { parsed = cand; break; }
-        if (cand.id || cand.commentId || cand.comment_id) fallback = cand;
-        else if (!fallback) fallback = cand;
-      } catch (e) { /* not JSON */ }
-    }
-    if (!parsed) parsed = fallback;
+    var parsed = this._parseFlightEnvelope(res.text || "");
     if (!res.ok && !parsed) this._nxAuthError(res, parsed, label);
     if (!parsed) throw new Error(label + ": " + res.status);
     if (parsed.ok === false || parsed.success === false) this._nxAuthError(res, parsed, label);

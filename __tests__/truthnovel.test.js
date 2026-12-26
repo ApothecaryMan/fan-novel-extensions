@@ -85,7 +85,7 @@ describe("site:truthnovel (Nexus live)", () => {
     expect(ext.id).toBe("site:truthnovel");
     expect(ext.name).toBe("Arab Novels");
     expect(ext.lang).toBe("ar");
-    expect(ext.version).toBe("2.0.6");
+    expect(ext.version).toBe("2.0.7");
     expect(ext.apiVersion).toBe(2);
     expect(ext.baseUrl).toBe("https://arabnovels.com");
   });
@@ -385,6 +385,20 @@ describe("site:truthnovel (Nexus live)", () => {
     const fresh = loadExtension("site.truthnovel.js");
     await expect(fresh.uploadCommentImage(READ_URL, { base64: "R0lGODlh", mimeType: "image/gif", siteUserId: "u1" }, ctx))
       .rejects.toThrow(/truthnovel-auth-expired/);
+  });
+
+  it("does not treat HTTP 403 on image upload as auth-expired", async () => {
+    const chunk = 'x.createServerReference)("aaaabbbbccccdddd11",s.callServer,void 0,s.findSourceMapURL,"uploadCommentImageAction")';
+    const ctx = mockCtx({
+      [READ_URL]: (url, init) => {
+        if (init && init.method === "POST") return { ok: false, status: 403, text: "<html>forbidden</html>" };
+        return ok('<html><body><script src="/_next/static/chunks/abc123.js"></script></body></html>');
+      },
+      "abc123.js": ok(chunk)
+    });
+    const fresh = loadExtension("site.truthnovel.js");
+    await expect(fresh.uploadCommentImage(READ_URL, { base64: "R0lGODlh", mimeType: "image/gif", siteUserId: "u1" }, ctx))
+      .rejects.toThrow(/فشل رفع الصورة: 403/);
   });
 
   it("refuses image upload without a logged-in user id", async () => {

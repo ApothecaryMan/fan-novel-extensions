@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1798315762300,
+  "generatedAt": 1798316191290,
   "extensions": [
     {
       "id": "site:cenele",
@@ -88,10 +88,10 @@
       "id": "site:truthnovel",
       "name": "Arab Novels",
       "lang": "ar",
-      "version": "2.0.9",
+      "version": "2.0.10",
       "apiVersion": 2,
-      "size": 58768,
-      "sha256": "f1c71689315312cf03ca1bc3a7bbf09b08e336147d35be1ea81f56ef479ae0ce",
+      "size": 58745,
+      "sha256": "7ca1db7e8a0ccc5d6c9adf199943f2a1edf9ae882f978e268845ee874b4ce28c",
       "url": "site.truthnovel.js",
       "baseUrl": "https://arabnovels.com",
       "icon": "icons/truthnovel.png"
@@ -121,5 +121,5 @@
       "icon": "icons/wuxiaworld.png"
     }
   ],
-  "signature": "lN98loSBprP3K6YZXp1vM6lcJHK06UpgvqDnIhEWpeoQrRpcT3Mh9t6QtIK_LVSMDAk4T9rhckyZF2hmuRedCw"
+  "signature": "9iebvNVmcXp4XhhJcDQc-m6y-sjnJ5v1q2muzetp1lxI1LTyIfdCIrNQRU1Pd--KQOPF0tZ4E1zXtYzpyNP9DQ"
 }

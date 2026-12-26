@@ -18,7 +18,7 @@
 // @id site:truthnovel
 // @name Arab Novels
 // @lang ar
-// @version 2.0.9
+// @version 2.0.10
 // @apiVersion 2
 // @baseUrl https://arabnovels.com
 
@@ -180,7 +180,7 @@ registerExtension({
   id: "site:truthnovel",
   name: "Arab Novels",
   lang: "ar",
-  version: "2.0.9",
+  version: "2.0.10",
   apiVersion: 2,
   baseUrl: "https://arabnovels.com",
 
@@ -515,7 +515,7 @@ registerExtension({
     if (start === -1) return null;
     start += 1;
     var end = html.length;
-    var markers = ['id="comments"', "❖ نهاية الفصل", "نهاية الفصل", "<footer"];
+    var markers = ['id="comments"', "❖ نهاية الفصل", "<footer"];
     for (var mi = 0; mi < markers.length; mi++) {
       var idx = html.indexOf(markers[mi], start);
       if (idx !== -1 && idx < end) end = idx;

@@ -85,7 +85,7 @@ describe("site:truthnovel (Nexus live)", () => {
     expect(ext.id).toBe("site:truthnovel");
     expect(ext.name).toBe("Arab Novels");
     expect(ext.lang).toBe("ar");
-    expect(ext.version).toBe("2.0.3");
+    expect(ext.version).toBe("2.0.4");
     expect(ext.apiVersion).toBe(2);
     expect(ext.baseUrl).toBe("https://arabnovels.com");
   });
@@ -711,6 +711,43 @@ describe("site:truthnovel (Nexus live)", () => {
     const fresh = loadExtension("site.truthnovel.js");
     const ctx = mockCtx({});
     await expect(fresh.postComment(READ_URL, { body: "x", siteUserId: "u1" }, ctx)).rejects.toThrow(/قصير/);
+  });
+
+  it("parses RSC Flight T-chunks inline before JSON and resolves $ref bodies", async () => {
+    const longBody = "تعليق طويل جدا ".repeat(80).trim();
+    const byteLenHex = Buffer.byteLength(longBody, "utf8").toString(16);
+    const envelope = JSON.stringify({
+      ok: true,
+      data: {
+        comments: [
+          {
+            id: "c_long",
+            parentId: null,
+            body: "$2",
+            createdAt: "2026-12-25T12:00:00.000Z",
+            reactionCount: 3,
+            author: { name: "Reader" },
+            replies: []
+          }
+        ],
+        nextCursor: null,
+        total: 1
+      }
+    });
+    const rsc = `0:{"a":"$@1","q":"","i":false,"b":"test"}\n2:T${byteLenHex},${longBody}1:${envelope}\n`;
+    const chunk = 'createServerReference)("cccccccccccccccccccccccccccccccc",s.callServer,void 0,s.findSourceMapURL,"listCommentsAction")';
+    const ctx = mockCtx({
+      [READ_URL]: (url, init) => {
+        if (init && init.method === "POST") return ok(rsc);
+        return ok('<html><body><script>var x={\\"chapterId\\":\\"chap_rsc\\"};</script><script src="/_next/static/chunks/rsc1.js"></script></body></html>');
+      },
+      "rsc1.js": ok(chunk)
+    });
+    const fresh = loadExtension("site.truthnovel.js");
+    const res = await fresh.getComments(READ_URL, ctx);
+    expect(res.count).toBe(1);
+    expect(res.comments).toHaveLength(1);
+    expect(res.comments[0].body).toBe(longBody);
   });
 
   it("decodes entities", async () => {

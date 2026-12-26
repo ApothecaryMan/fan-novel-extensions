@@ -18,7 +18,7 @@
 // @id site:truthnovel
 // @name Arab Novels
 // @lang ar
-// @version 2.0.3
+// @version 2.0.4
 // @apiVersion 2
 // @baseUrl https://arabnovels.com
 
@@ -180,7 +180,7 @@ registerExtension({
   id: "site:truthnovel",
   name: "Arab Novels",
   lang: "ar",
-  version: "2.0.3",
+  version: "2.0.4",
   apiVersion: 2,
   baseUrl: "https://arabnovels.com",
 
@@ -925,6 +925,109 @@ registerExtension({
     throw new Error(msg);
   },
 
+  _utf8ByteLenAt: function (str, start, byteCount) {
+    var bytes = 0;
+    var i = start;
+    while (i < str.length && bytes < byteCount) {
+      var code = str.charCodeAt(i);
+      if (code < 0x80) {
+        bytes += 1;
+        i += 1;
+      } else if (code < 0x800) {
+        bytes += 2;
+        i += 1;
+      } else if (code >= 0xD800 && code <= 0xDBFF && i + 1 < str.length) {
+        var next = str.charCodeAt(i + 1);
+        if (next >= 0xDC00 && next <= 0xDFFF) {
+          bytes += 4;
+          i += 2;
+        } else {
+          bytes += 3;
+          i += 1;
+        }
+      } else {
+        bytes += 3;
+        i += 1;
+      }
+    }
+    return i;
+  },
+
+  _resolveFlightRefs: function (value, chunks) {
+    if (typeof value === "string") {
+      if (value.charAt(0) === "$") {
+        var ref = value.slice(1);
+        if (ref.charAt(0) === "$") return ref;
+        if (Object.prototype.hasOwnProperty.call(chunks, ref)) return chunks[ref];
+      }
+      return value;
+    }
+    if (!value || typeof value !== "object") return value;
+    if (Array.isArray(value)) {
+      for (var i = 0; i < value.length; i++) value[i] = this._resolveFlightRefs(value[i], chunks);
+      return value;
+    }
+    var keys = Object.keys(value);
+    for (var k = 0; k < keys.length; k++) {
+      var key = keys[k];
+      value[key] = this._resolveFlightRefs(value[key], chunks);
+    }
+    return value;
+  },
+
+  _parseFlightEnvelope: function (text) {
+    var parsed = null;
+    var fallback = null;
+    var chunks = {};
+    var i = 0;
+    var len = text.length;
+    while (i < len) {
+      while (i < len && (text.charAt(i) === "\n" || text.charAt(i) === "\r")) i++;
+      if (i >= len) break;
+      var colon = text.indexOf(":", i);
+      if (colon === -1) break;
+      var id = text.slice(i, colon);
+      if (!/^[0-9a-zA-Z]+$/.test(id)) {
+        var nl = text.indexOf("\n", i);
+        i = nl === -1 ? len : nl + 1;
+        continue;
+      }
+      var pos = colon + 1;
+      if (text.charAt(pos) === "T") {
+        var comma = text.indexOf(",", pos + 1);
+        var hex = comma !== -1 ? text.slice(pos + 1, comma) : "";
+        if (comma !== -1 && /^[0-9a-fA-F]+$/.test(hex)) {
+          var byteLen = parseInt(hex, 16);
+          var bodyStart = comma + 1;
+          var bodyEnd = this._utf8ByteLenAt(text, bodyStart, byteLen);
+          chunks[id] = text.slice(bodyStart, bodyEnd);
+          i = bodyEnd;
+          continue;
+        }
+      }
+      var lineEnd = text.indexOf("\n", pos);
+      var ln = lineEnd === -1 ? text.slice(pos) : text.slice(pos, lineEnd);
+      i = lineEnd === -1 ? len : lineEnd + 1;
+      if (ln.charAt(0) !== "{" && ln.charAt(0) !== "[") continue;
+      try {
+        var cand = JSON.parse(ln);
+        if (!cand || typeof cand !== "object") continue;
+        if (typeof cand.ok !== "undefined" || cand.error || typeof cand.success !== "undefined") {
+          if (!parsed) parsed = cand;
+        } else if (cand.id || cand.commentId || cand.comment_id) {
+          if (!fallback) fallback = cand;
+        } else if (!fallback) {
+          fallback = cand;
+        }
+      } catch (e) { /* not JSON */ }
+    }
+    var result = parsed || fallback;
+    if (result && Object.keys(chunks).length) {
+      result = this._resolveFlightRefs(result, chunks);
+    }
+    return result;
+  },
+
   /** One Server Action call; returns the parsed {ok,...} envelope. */
   _nxCall: async function (readUrl, actionId, args, ctx, label) {
     var res = await ctx.xFetch(readUrl, {
@@ -933,22 +1036,7 @@ registerExtension({
       body: JSON.stringify([args])
     });
     if (!res) throw new Error(label + ": network");
-    var parsed = null;
-    var fallback = null;
-    var text = res.text || "";
-    var lines = text.split("\n");
-    for (var i = 0; i < lines.length; i++) {
-      var ln = lines[i].replace(/^[0-9a-zA-Z]+:/, "");
-      if (ln.charAt(0) !== "{" && ln.charAt(0) !== "[") continue;
-      try {
-        var cand = JSON.parse(ln);
-        if (!cand || typeof cand !== "object") continue;
-        if (typeof cand.ok !== "undefined" || cand.error || typeof cand.success !== "undefined") { parsed = cand; break; }
-        if (cand.id || cand.commentId || cand.comment_id) fallback = cand;
-        else if (!fallback) fallback = cand;
-      } catch (e) { /* not JSON */ }
-    }
-    if (!parsed) parsed = fallback;
+    var parsed = this._parseFlightEnvelope(res.text || "");
     if (!res.ok && !parsed) this._nxAuthError(res, parsed, label);
     if (!parsed) throw new Error(label + ": " + res.status);
     if (parsed.ok === false || parsed.success === false) this._nxAuthError(res, parsed, label);

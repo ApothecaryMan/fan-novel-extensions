@@ -18,7 +18,7 @@
 // @id site:truthnovel
 // @name Arab Novels
 // @lang ar
-// @version 2.0.4
+// @version 2.0.5
 // @apiVersion 2
 // @baseUrl https://arabnovels.com
 
@@ -180,7 +180,7 @@ registerExtension({
   id: "site:truthnovel",
   name: "Arab Novels",
   lang: "ar",
-  version: "2.0.4",
+  version: "2.0.5",
   apiVersion: 2,
   baseUrl: "https://arabnovels.com",
 
@@ -581,6 +581,10 @@ registerExtension({
       // Comment attachments arrive inline as {url,width,height} (null when
       // none); the host caps the strip at four, one is all the site sends.
       if (n.image && n.image.url) entry.images = [this._absUrl(String(n.image.url))];
+      // Per-viewer reaction state lets the app keep hearts lit across refreshes
+      // instead of resetting every liked comment back to unliked.
+      if (typeof n.myReaction !== "undefined") entry.myVote = n.myReaction ? 1 : 0;
+      else if (typeof n.liked === "boolean") entry.myVote = n.liked ? 1 : 0;
       // Total reply count drives the thread's "view N replies" toggle; the
       // flattened cards alone cannot say whether the thread is complete.
       if (typeof n.replyCount === "number" && n.replyCount > 0) entry.repliesTotal = n.replyCount;
@@ -602,20 +606,15 @@ registerExtension({
   },
 
   _nxFullWalkComments: async function (fullUrl, chapterId, listId, ctx) {
+    var self = this;
     var byId = Object.create(null);
     var total = 0;
     var hasTotal = false;
-    var cursor = 0;
-    var guard = 0;
     var pages = 0;
-    while (guard++ < _COMMENT_WALK_MAX_PAGES) {
-      var pr = await this._nxCall(fullUrl, listId, {
-        chapterId: chapterId, sort: "newest", cursor: cursor
-      }, ctx, "فشل جلب التعليقات");
-      var pd = (pr && pr.data) ? pr.data : null;
-      if (!pd || !Array.isArray(pd.comments)) throw new Error("فشل جلب التعليقات");
+
+    function absorb(pd) {
       pages += 1;
-      var flat = this._flattenInitial(pd.comments, fullUrl, []);
+      var flat = self._flattenInitial(pd.comments, fullUrl, []);
       for (var i = 0; i < flat.length; i++) {
         byId[String(flat[i].id)] = flat[i];
       }
@@ -623,9 +622,71 @@ registerExtension({
         total = pd.total;
         hasTotal = true;
       }
-      var next = (typeof pd.nextCursor === "undefined") ? null : pd.nextCursor;
-      if (next === null) break;
-      cursor = next;
+    }
+
+    var pr0 = await self._nxCall(fullUrl, listId, {
+      chapterId: chapterId, sort: "newest", cursor: 0
+    }, ctx, "فشل جلب التعليقات");
+    var pd0 = (pr0 && pr0.data) ? pr0.data : null;
+    if (!pd0 || !Array.isArray(pd0.comments)) throw new Error("فشل جلب التعليقات");
+    absorb(pd0);
+
+    var next = (typeof pd0.nextCursor === "undefined") ? null : pd0.nextCursor;
+    var step = (typeof next === "number" && next > 0) ? next : 0;
+    if (next !== null && step > 0 && pd0.comments.length === step && hasTotal && total > step) {
+      var cursors = [];
+      for (var c = step; c < total && cursors.length < _COMMENT_WALK_MAX_PAGES - 1; c += step) {
+        cursors.push(c);
+      }
+      var results = new Array(cursors.length);
+      var idx = 0;
+      var workers = [];
+      var conc = Math.min(5, cursors.length);
+      function spawnWorker() {
+        return (async function () {
+          while (idx < cursors.length) {
+            var myIdx = idx++;
+            var pr = await self._nxCall(fullUrl, listId, {
+              chapterId: chapterId, sort: "newest", cursor: cursors[myIdx]
+            }, ctx, "فشل جلب التعليقات");
+            var pd = (pr && pr.data) ? pr.data : null;
+            if (!pd || !Array.isArray(pd.comments)) throw new Error("فشل جلب التعليقات");
+            results[myIdx] = pd;
+          }
+        })();
+      }
+      for (var w = 0; w < conc; w++) workers.push(spawnWorker());
+      await Promise.all(workers);
+      var extraCursor = null;
+      for (var r = 0; r < results.length; r++) {
+        absorb(results[r]);
+      }
+      var lastPd = results.length ? results[results.length - 1] : null;
+      if (lastPd && typeof lastPd.nextCursor === "number" && lastPd.nextCursor > cursors[cursors.length - 1]) {
+        extraCursor = lastPd.nextCursor;
+      }
+      var extraGuard = pages;
+      while (extraCursor !== null && extraGuard++ < _COMMENT_WALK_MAX_PAGES) {
+        var prE = await self._nxCall(fullUrl, listId, {
+          chapterId: chapterId, sort: "newest", cursor: extraCursor
+        }, ctx, "فشل جلب التعليقات");
+        var pdE = (prE && prE.data) ? prE.data : null;
+        if (!pdE || !Array.isArray(pdE.comments)) throw new Error("فشل جلب التعليقات");
+        absorb(pdE);
+        extraCursor = (typeof pdE.nextCursor === "undefined") ? null : pdE.nextCursor;
+      }
+    } else {
+      var cursor = next;
+      var guard = 1;
+      while (cursor !== null && guard++ < _COMMENT_WALK_MAX_PAGES) {
+        var prS = await self._nxCall(fullUrl, listId, {
+          chapterId: chapterId, sort: "newest", cursor: cursor
+        }, ctx, "فشل جلب التعليقات");
+        var pdS = (prS && prS.data) ? prS.data : null;
+        if (!pdS || !Array.isArray(pdS.comments)) throw new Error("فشل جلب التعليقات");
+        absorb(pdS);
+        cursor = (typeof pdS.nextCursor === "undefined") ? null : pdS.nextCursor;
+      }
     }
     if (!hasTotal) total = Object.keys(byId).length;
     return { byId: byId, total: total, lastFullAt: Date.now(), pages: pages };
@@ -1142,27 +1203,36 @@ registerExtension({
     var ids = await this._nxActionIds(fullUrl, ctx);
     if (!ids.react) throw new Error("تعذر تجهيز التصويت (تحديث الموقع؟)");
     var out = await this._nxCall(fullUrl, ids.react, { commentId: cid, type: "LIKE" }, ctx, "فشل التصويت");
-    this._nxDropComments(fullUrl);
     var d = out && out.data ? out.data : out;
+    var state = _commentStates[this._normKey(fullUrl)];
+    var cached = (state && state.byId && state.byId[cid]) ? state.byId[cid] : null;
     var likes = undefined;
     if (d) {
       if (typeof d.likeCount === "number") likes = d.likeCount;
       else if (typeof d.likes === "number") likes = d.likes;
       else if (typeof d.reactionCount === "number") likes = d.reactionCount;
+      else if (d.reactions && typeof d.reactions === "object") {
+        var sum = 0;
+        var hasNum = false;
+        for (var rk in d.reactions) {
+          if (typeof d.reactions[rk] === "number") { sum += d.reactions[rk]; hasNum = true; }
+        }
+        if (hasNum) likes = sum;
+      }
     }
     var liked = true;
     if (d && typeof d.liked !== "undefined") liked = !!d.liked;
     else if (d && typeof d.myReaction !== "undefined") liked = !!d.myReaction;
-    if (typeof likes !== "number") {
-      try {
-        this._nxDropComments(fullUrl);
-        var fresh = await this.getComments(fullUrl, ctx);
-        for (var i = 0; i < fresh.comments.length; i++) {
-          if (String(fresh.comments[i].id) === String(cid)) { likes = fresh.comments[i].likes; break; }
-        }
-      } catch (e) { /* keep unknown */ }
+    else if (cached && typeof cached.myVote === "number") liked = cached.myVote === 0;
+    if (typeof likes !== "number" && cached && typeof cached.likes === "number") {
+      likes = Math.max(0, cached.likes + (liked ? 1 : -1));
     }
     if (typeof likes !== "number" || likes < 0) likes = 0;
+    if (cached) {
+      cached.likes = likes;
+      cached.myVote = liked ? 1 : 0;
+      state.used = Date.now();
+    }
     return { ok: true, likes: likes, liked: liked };
   },
 

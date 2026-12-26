@@ -85,7 +85,7 @@ describe("site:truthnovel (Nexus live)", () => {
     expect(ext.id).toBe("site:truthnovel");
     expect(ext.name).toBe("Arab Novels");
     expect(ext.lang).toBe("ar");
-    expect(ext.version).toBe("2.0.4");
+    expect(ext.version).toBe("2.0.5");
     expect(ext.apiVersion).toBe(2);
     expect(ext.baseUrl).toBe("https://arabnovels.com");
   });
@@ -748,6 +748,36 @@ describe("site:truthnovel (Nexus live)", () => {
     expect(res.count).toBe(1);
     expect(res.comments).toHaveLength(1);
     expect(res.comments[0].body).toBe(longBody);
+  });
+
+  it("forwards myVote from myReaction and updates cached votes in-place without re-walking", async () => {
+    const chunk = 'x.createServerReference)("11111111111111111111111111111111",s.callServer,void 0,s.findSourceMapURL,"listCommentsAction")'
+      + 'x.createServerReference)("22222222222222222222222222222222",s.callServer,void 0,s.findSourceMapURL,"reactAction")';
+    const page = '0:{"ok":true,"data":{"comments":[{"id":"cm1","parentId":null,"body":"hi","createdAt":"2026-10-27T14:46:14.335Z","replyCount":0,"reactionCount":4,"myReaction":"LIKE","reactions":{"LIKE":4},"author":{"name":"a"},"replies":[]}],"nextCursor":null,"total":1}}';
+    let listCalls = 0;
+    const ctx = mockCtx({
+      [READ_URL]: (url, init) => {
+        if (init && init.method === "POST") {
+          const action = init.headers && init.headers["Next-Action"];
+          if (action === "11111111111111111111111111111111") {
+            listCalls += 1;
+            return ok(page);
+          }
+          if (action === "22222222222222222222222222222222") {
+            return ok('0:{"ok":true,"data":{"myReaction":null,"reactions":{"LIKE":3}}}');
+          }
+        }
+        return ok('<html><body><script>var x={\\"chapterId\\":\\"chap_v\\"};</script><script src="/_next/static/chunks/v1.js"></script></body></html>');
+      },
+      "v1.js": ok(chunk)
+    });
+    const fresh = loadExtension("site.truthnovel.js");
+    const first = await fresh.getComments(READ_URL, ctx);
+    expect(first.comments[0].myVote).toBe(1);
+    expect(listCalls).toBe(1);
+    const voteRes = await fresh.voteComment(READ_URL, { commentId: "cm1", vote: 1, siteUserId: "u1" }, ctx);
+    expect(voteRes).toEqual({ ok: true, likes: 3, liked: false });
+    expect(listCalls).toBe(1);
   });
 
   it("decodes entities", async () => {

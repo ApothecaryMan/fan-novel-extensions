@@ -18,7 +18,7 @@
 // @id site:truthnovel
 // @name Arab Novels
 // @lang ar
-// @version 2.0.11
+// @version 2.0.12
 // @apiVersion 2
 // @baseUrl https://arabnovels.com
 
@@ -1323,6 +1323,28 @@ registerExtension({
     if (details) payload.details = details;
     await this._nxCall(fullUrl, ids.report, payload, ctx, "فشل إرسال البلاغ");
     return { ok: true, id: cid, reported: true };
+  },
+
+  /** Authenticated notifications feed (replies, mentions, reactions) from /api/notifications. */
+  getNotifications: async function (ctx) {
+    var url = this.baseUrl.replace(/\/$/, "") + "/api/notifications?items=1";
+    var res = await ctx.xFetch(url, {
+      method: "GET",
+      headers: { "Accept": "application/json" }
+    });
+    if (!res) throw new Error("فشل تحميل الإشعارات");
+    if (res.status === 401) {
+      throw new Error("truthnovel-auth-expired: انتهت الجلسة، سجّل الدخول مجددا");
+    }
+    if (!res.ok || !res.text) {
+      throw new Error("فشل تحميل الإشعارات: " + res.status);
+    }
+    var data;
+    try { data = JSON.parse(res.text); }
+    catch (e) { throw new Error("تعذر قراءة الإشعارات"); }
+    var items = Array.isArray(data && data.items) ? data.items : [];
+    var unread = typeof (data && data.unread) === "number" ? data.unread : 0;
+    return { unread: unread, items: items };
   },
 
   _parseCatalogCards: function (html) {

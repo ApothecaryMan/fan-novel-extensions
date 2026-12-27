@@ -18,7 +18,7 @@
 // @id site:truthnovel
 // @name Arab Novels
 // @lang ar
-// @version 2.0.12
+// @version 2.0.13
 // @apiVersion 2
 // @baseUrl https://arabnovels.com
 
@@ -850,25 +850,30 @@ registerExtension({
     if (!res || !res.ok || !res.text) {
       return { authorName: name, totalComments: 0, totalLikes: null, comments: [], hasMore: false };
     }
-    // Strip React SSR comment nodes first: they sit between every text pair
-    // ("145<!-- --> تعليق", "لورد الحقيقة<!-- --> · الفصل <!-- -->2,546")
-    // and break plain-text matching as well as tag stripping.
-    var html = res.text.replace(/<!--[\s\S]*?-->/g, "");
-    // No profile header means the user does not exist (the site answers 200
-    // with its generic shell). A real but silent user still carries the
-    // header with a zero count, so this stays "not found", not "no data".
-    if (html.indexOf("انضم في") === -1) {
+    // Fast path: check header presence before stripping comments on the full document.
+    var raw = res.text;
+    var headerIdx = raw.indexOf("انضم في");
+    if (headerIdx === -1) {
       return { authorName: name, totalComments: 0, totalLikes: null, comments: [], hasMore: false };
     }
+    var headerSlice = raw.slice(Math.max(0, headerIdx - 4000), Math.min(raw.length, headerIdx + 2000))
+      .replace(/<!--[\s\S]*?-->/g, "");
     var display = name;
-    var h1 = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+    var h1 = headerSlice.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
     if (h1) {
       var dn = this._decodeEntities(this._stripTags(h1[1])).trim();
       if (dn) display = dn;
     }
     var total = 0;
-    var tm = this._toLatinDigits(html).match(/([\d,]+)\s*تعليق/);
+    var tm = this._toLatinDigits(headerSlice).match(/([\d,]+)\s*تعليق/);
     if (tm) total = parseInt(tm[1].replace(/,/g, ""), 10) || 0;
+    // Slice to the #comments container so we never run regex over Next.js RSC <script> payloads.
+    var cStart = raw.indexOf('id="comments"');
+    var cEnd = cStart !== -1 ? raw.indexOf("</main>", cStart) : -1;
+    var html = (cStart !== -1
+      ? raw.slice(cStart, cEnd !== -1 ? cEnd : raw.length)
+      : raw.slice(headerIdx)
+    ).replace(/<!--[\s\S]*?-->/g, "");
     var comments = [];
     var liRe = /<li[^>]*class="[^"]*panel[^"]*"[^>]*>([\s\S]*?)<\/li>/gi;
     var lm;
@@ -1325,26 +1330,45 @@ registerExtension({
     return { ok: true, id: cid, reported: true };
   },
 
+  _notifCache: null,
+  _notifInflight: null,
+
   /** Authenticated notifications feed (replies, mentions, reactions) from /api/notifications. */
   getNotifications: async function (ctx) {
-    var url = this.baseUrl.replace(/\/$/, "") + "/api/notifications?items=1";
-    var res = await ctx.xFetch(url, {
+    var self = this;
+    var now = Date.now();
+    if (self._notifCache && (now - self._notifCache.ts) < 30 * 1000) {
+      return self._notifCache.data;
+    }
+    if (self._notifInflight) return self._notifInflight;
+    var url = self.baseUrl.replace(/\/$/, "") + "/api/notifications?items=1";
+    var p = ctx.xFetch(url, {
       method: "GET",
       headers: { "Accept": "application/json" }
+    }).then(function (res) {
+      self._notifInflight = null;
+      if (!res) throw new Error("فشل تحميل الإشعارات");
+      if (res.status === 401) {
+        throw new Error("truthnovel-auth-expired: انتهت الجلسة، سجّل الدخول مجددا");
+      }
+      if (!res.ok || !res.text) {
+        throw new Error("فشل تحميل الإشعارات: " + res.status);
+      }
+      var data;
+      try { data = JSON.parse(res.text); }
+      catch (e) { throw new Error("تعذر قراءة الإشعارات"); }
+      var out = {
+        unread: typeof (data && data.unread) === "number" ? data.unread : 0,
+        items: Array.isArray(data && data.items) ? data.items : []
+      };
+      self._notifCache = { ts: Date.now(), data: out };
+      return out;
+    }, function (err) {
+      self._notifInflight = null;
+      throw err;
     });
-    if (!res) throw new Error("فشل تحميل الإشعارات");
-    if (res.status === 401) {
-      throw new Error("truthnovel-auth-expired: انتهت الجلسة، سجّل الدخول مجددا");
-    }
-    if (!res.ok || !res.text) {
-      throw new Error("فشل تحميل الإشعارات: " + res.status);
-    }
-    var data;
-    try { data = JSON.parse(res.text); }
-    catch (e) { throw new Error("تعذر قراءة الإشعارات"); }
-    var items = Array.isArray(data && data.items) ? data.items : [];
-    var unread = typeof (data && data.unread) === "number" ? data.unread : 0;
-    return { unread: unread, items: items };
+    self._notifInflight = p;
+    return p;
   },
 
   _parseCatalogCards: function (html) {

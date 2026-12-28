@@ -18,7 +18,7 @@
 // @id site:truthnovel
 // @name Arab Novels
 // @lang ar
-// @version 2.0.13
+// @version 2.0.14
 // @apiVersion 2
 // @baseUrl https://arabnovels.com
 
@@ -850,7 +850,7 @@ registerExtension({
     if (!res || !res.ok || !res.text) {
       return { authorName: name, totalComments: 0, totalLikes: null, comments: [], hasMore: false };
     }
-    // Fast path: check header presence before stripping comments on the full document.
+    // Fast path: check header presence before stripping comments on the full HTML
     var raw = res.text;
     var headerIdx = raw.indexOf("انضم في");
     if (headerIdx === -1) {
